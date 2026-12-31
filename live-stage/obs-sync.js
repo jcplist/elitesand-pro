@@ -612,7 +612,10 @@
     }
     if (spParam && spParam !== '0' && window.PerformerSource) {
       const url = spParam === '1' || spParam === 'true' ? 'ws://127.0.0.1:17420' : spParam;
-      try { window.PerformerSource.connectSpout(url); }
+      try {
+        window.PerformerSource.connectSpout(url);
+        if (nativePgm && typeof stageOutput !== 'undefined') stageOutput.waitForActor?.(600);
+      }
       catch (err) { if (hudEl) hudEl.textContent = err.message; }
     }
     if (!isObsMode) { openPgm();return; }

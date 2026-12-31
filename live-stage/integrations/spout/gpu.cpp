@@ -89,7 +89,7 @@ struct Receiver{
  } input[ring];
  ComPtr<ID3D11Texture2D> grid;
  unsigned cursor=0,motion=0,coarse=0,captures=0,repeats=0,waits=0;
- bool configured=false,first=true,edge=false;
+ bool configured=false,first=true,edge=false,forceSample=false;
  std::deque<unsigned> pending;
  std::chrono::steady_clock::time_point lastSent{};
  ComPtr<ID3D11UnorderedAccessView> gridView;
@@ -276,9 +276,9 @@ struct Receiver{
    if(changed)motion++;
    else {
      ++repeats;
-     if(now-lastSent<std::chrono::milliseconds(100))return nullptr;
+     if(!forceSample&&now-lastSent<std::chrono::milliseconds(100))return nullptr;
    }
-   lastSent=now;sampled=first||seq%6==0;first=false;
+   lastSent=now;sampled=first||forceSample||seq%6==0;first=false;
    if(sampled)analyze();
    if(s->nt){
      D3D11_TEXTURE2D_DESC d{};s->tex->GetDesc(&d);
@@ -288,6 +288,7 @@ struct Receiver{
    dispatch(index,s);
    ctx->Flush();
    s->used=true;s->sequence=++seq;
+   if(sampled)forceSample=false;
    return s;
  }
  ~Receiver(){rx.ReleaseReceiver();if(precise)timeEndPeriod(1);}
@@ -376,9 +377,24 @@ napi_value release(napi_env env,napi_callback_info info){
    for(auto& s:live->pool)if(s.sequence==seq)s.used=false;
  return nullptr;
 }
+// Reclaim a slot orphaned by a reloaded document. Clear its DX11 texture and
+// shared handle so the next frame allocates a fresh surface instead of writing
+// into a handle that an orphaned Chromium GPU mailbox may still reference.
+napi_value reclaim(napi_env env,napi_callback_info info){
+ size_t n=1;napi_value arg;uint32_t seq;
+ napi_get_cb_info(env,info,&n,&arg,nullptr,nullptr);
+ if(live&&n&&napi_get_value_uint32(env,arg,&seq)==napi_ok)
+   for(auto& s:live->pool)if(s.sequence==seq){s.used=false;s.clear();}
+ return nullptr;
+}
+napi_value resetSample(napi_env env,napi_callback_info){
+ if(live)live->forceSample=true;
+ return nullptr;
+}
 }
 NAPI_MODULE_INIT(){
  napi_property_descriptor api[]={{"frame",nullptr,getFrame},{"release",nullptr,release},
+   {"reclaim",nullptr,reclaim},{"resetSample",nullptr,resetSample},
    {"sendPGM",nullptr,stagepgm::push},{"getStatus",nullptr,stagepgm::status},{"closePGM",nullptr,stagepgm::stop}};
  napi_property_descriptor adapterApi[]={{"matchAdapter",nullptr,matchAdapter},{"findSender",nullptr,findSender}};
  napi_property_descriptor clockApi={"observeOBSClock",nullptr,stagepgm::observeClock};

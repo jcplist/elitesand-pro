@@ -13,7 +13,13 @@
     try { if (await bridge.reloadInBlack?.()) return; } catch {}
     // Keep transport disabled on the old song; only a later revision can retry the handoff.
     failedBlackVersion = nextVersion;
+    window.dispatchEvent(new Event('stage-reload-failed'));
     if (typeof notice === 'function') notice('保留手動黑場，舞台未換歌。請在 OBS 確認畫面安全後重開導播台。');
+  }
+  async function reloadAfterDrain(inBlack, nextVersion) {
+    try { await bridge.drainGpu(); } catch {}
+    if (inBlack) await reloadInBlack(nextVersion);
+    else location.reload();
   }
   function time() {
     const delta = clock.playing ? Math.min(180, performance.now() - clock.stamp) * clock.rate / 1000 : 0;
@@ -143,7 +149,9 @@
         stale = true; failedBlackVersion = null;
         window.cancelPendingReplay?.();
         window.dispatchEvent(new Event('stage-reload'));
-        if (bridge.manualBlackHandoff?.() || (typeof bus !== 'undefined' && bus.manualFtb === true && bus.ftb)) void reloadInBlack(msg.version);
+        const inBlack = !!(bridge.manualBlackHandoff?.() || (typeof bus !== 'undefined' && bus.manualFtb === true && bus.ftb));
+        if (typeof bridge.drainGpu === 'function') void reloadAfterDrain(inBlack, msg.version);
+        else if (inBlack) void reloadInBlack(msg.version);
         else location.reload();
         return;
       }

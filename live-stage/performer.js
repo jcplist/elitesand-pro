@@ -876,6 +876,29 @@
     };
   }
   let packets = 0, sourceWidth = 0, sourceLeft = 0, gpuDropped = 0;
+  let gpuUnloading = false;
+  function releaseGpuResources() {
+    if (gpuUnloading) return;
+    gpuUnloading = true;
+    window.StageGpu?.receive?.(false);
+    if (state.liveTex?.userData?.stageGPU) {
+      const old = state.liveTex;
+      state.liveTex = null;
+      if (typeof player !== 'undefined' && player?.material?.map === old) {
+        player.material.map = null;
+      }
+      if (typeof scenery !== 'undefined' && scenery) scenery.traverse(obj => {
+        const face = obj.material?.uniforms?.face;
+        if (face?.value === old) face.value = null;
+      });
+      old.dispose();
+    }
+    cleanupActiveStream();
+  }
+  if (typeof addEventListener === 'function') {
+    addEventListener('stage-reload', releaseGpuResources);
+    addEventListener('pagehide', releaseGpuResources);
+  }
   // Electron imports SpoutDX handles into GPU-backed VideoFrames. No pixel buffer crosses IPC.
   function openGpuTransport(){
     // Match one texture to each render. Keep one or two spare frames to absorb
@@ -934,7 +957,7 @@
       surface?.removeEventListener('webglcontextlost',contextLost);
       surface?.removeEventListener('webglcontextrestored',contextRestored);
       removeEventListener('stage-surface-replaced',replaceSurface);
-      removeEventListener('message',onFrame);
+      if(!gpuUnloading)removeEventListener('message',onFrame);
       window.StageGpu.receive(false);
     }};
     const onFrame=event=>{
@@ -942,7 +965,7 @@
       if(event.source!==window||event.origin!==location.origin||m?.type!=='elitesand-gpu-frame')return;
       if(!m.frame||!(m.frame instanceof VideoFrame))return;
       const fw=m.frame.displayWidth,fh=m.frame.displayHeight;
-      if(lost||pipe.readyState!==1||!fw||!fh){m.frame.close();return}
+      if(gpuUnloading||lost||pipe.readyState!==1||!fw||!fh){m.frame.close();return}
       // A 60 Hz desk can catch up after a single missed interval. Avoid
       // retaining a third large texture or a previous resolution.
       const limit = fw*fh <= 5000000 ? 3 : 2;
@@ -962,10 +985,10 @@
     surface?.addEventListener('webglcontextrestored',contextRestored);
     addEventListener('stage-surface-replaced',replaceSurface);
     queueMicrotask(()=>{
-      if(pipe.readyState===3)return;
+      if(pipe.readyState===3||gpuUnloading)return;
       pipe.readyState=1;pipe.onopen();
       pipe.onmessage({data:JSON.stringify({sender:'VTubeStudioSpout'})});
-      if(!lost)window.StageGpu.receive(true);
+      if(!lost&&!gpuUnloading)window.StageGpu.receive(true);
     });
     return pipe;
   }

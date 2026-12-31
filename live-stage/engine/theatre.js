@@ -79,7 +79,7 @@ function releaseScenery(){
 // on air while it is unavailable, including when the transport is paused.
 const stageOutput=(()=>{
  let lost=false,waiting=false,verify=false,replaced=false,fetching=false,reason='',timer,misses=0;
- let probe,awaitActor=false,actorHint;
+ let probe,awaitActor=false,actorHint,bootActor=false,bootTimer;
  function report(event,why){
    window.StageDiagnostics?.report?.(event,{scene:track?.world?.scene,reason:why})
  }
@@ -156,14 +156,24 @@ const stageOutput=(()=>{
    verify=true;misses=0;
    return true
  }
+ function waitForActor(ms=600){
+   clearTimeout(bootTimer);
+   bootActor=true;
+   bootTimer=setTimeout(()=>{
+     if(!bootActor)return;
+     bootActor=false;
+     if(typeof invalidate==='function')invalidate();
+   },ms);
+ }
  function holding(){
    if(waiting||fetching||gl.isContextLost())return true;
-   if(awaitActor){
+   if(awaitActor||bootActor){
      const source=window.PerformerSource?.getState();
-     awaitActor=source?.mode==='spout'&&!source.ready;
-     if(!awaitActor)clearTimeout(actorHint);
+     const pending=source?.mode==='spout'&&!source.ready;
+     if(awaitActor&&!pending){awaitActor=false;clearTimeout(actorHint)}
+     if(bootActor&&!pending){bootActor=false;clearTimeout(bootTimer)}
    }
-   return awaitActor
+   return awaitActor||bootActor
  }
  function accept(frame){
    if(gl.isContextLost())return false;
@@ -186,7 +196,9 @@ const stageOutput=(()=>{
    return true
  }
  bind(canvas);
- return {begin,holding,accept,failed,get verifying(){return verify},loading:on=>{fetching=on}}
+ window.addEventListener?.('stage-reload',()=>{waiting=true;clearTimeout(bootTimer);bootActor=false});
+ window.addEventListener?.('stage-reload-failed',()=>{waiting=false;if(typeof invalidate==='function')invalidate()});
+ return {begin,holding,accept,failed,waitForActor,get verifying(){return verify},loading:on=>{fetching=on}}
 })();
 function arrange(){
  world=track.world;

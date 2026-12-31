@@ -234,6 +234,14 @@ function diagnose(now){
 }
 // Native code resolves frame changes before a texture crosses into Chromium.
 let largeInput=false,midInput=false,hostControls;
+const activeSlots=new Map();
+let drainWaiters=[];
+function checkDrained(){
+ if(pending===0&&activeSlots.size===0&&drainWaiters.length){
+   const list=drainWaiters;drainWaiters=[];
+   for(const done of list)done();
+ }
+}
 function pump(){
  metrics.attempts++;
  if(!enabled || quitting || !desk||desk.isDestroyed()||!matched&&performance.now()<matchBy)return;
@@ -257,26 +265,28 @@ function pump(){
   largeInput=height>=7168;midInput=width*height>5000000;
   if(grid)hostControls?.sampleFrame(item);
   if(height>=7680)hostControls?.watchEdges(item);
+  const epoch=generation;
+  activeSlots.set(seq,epoch);
   tex=sharedTexture.importSharedTexture({
     textureInfo:{pixelFormat:'rgba',codedSize:{width,height},visibleRect:{x:0,y:0,width,height},
      timestamp:Math.round(t*1000),handle:{ntHandle}},
-    allReferencesReleased:()=>{rx.release(seq);metrics.released++}
+    allReferencesReleased:()=>{if(activeSlots.delete(seq)){rx.release(seq);metrics.released++;checkDrained()}}
   });
-  const epoch=generation;
   pending++;
   sharedTexture.sendSharedTexture({frame:desk.webContents.mainFrame,importedSharedTexture:tex},
     {seq,grid,matte}).then(()=>metrics.sent++,err=>{
       if(epoch===generation&&!quitting)failure(err,'transfer-error','transfer');
       else metrics.cancelled++;
-    }).finally(()=>{maxTransferMs=Math.max(maxTransferMs,performance.now()-t);if(epoch===generation)pending--;tex.release()});
+    }).finally(()=>{maxTransferMs=Math.max(maxTransferMs,performance.now()-t);if(epoch===generation)pending--;tex.release();checkDrained()});
  }catch(e){
    if(tex){
      pending--;failure(e,'transfer-error','transfer');
      tex.release(); // the release callback owns the native slot
    }else{
      failure(e,item?'import-error':'input-error');
-     if(item)rx.release(item.seq);
+     if(item){activeSlots.delete(item.seq);rx.release(item.seq)}
    }
+   checkDrained();
  }
 }
 // Sample at three phases for ordinary 60 Hz input. Keep the slower
@@ -331,7 +341,7 @@ function dispose(){
  hostControls?.disconnect();
  hostControls?.role?.stop();
 
- clearTimeout(timer);clearInterval(sendTimer);clearInterval(watchTimer);
+ clearTimeout(timer);clearInterval(sendTimer);clearInterval(watchTimer);clearTimeout(reclaimTimer);
  if(quality&&quality.owned()&&initialOwner!==quality.ownerTime()){
    report('restore-start',{target:'vts'});
    try{quality.restore();report('restore-ready',{target:'vts'})}catch{
@@ -344,6 +354,17 @@ function dispose(){
  if(active){
    try{sender.closePGM();releaseFrames(true)}catch(e){failure(e,'pgm-error','closed')}
  }
+}
+let reclaimTimer=null;
+function reclaimStaleSlots(cutoff){
+ for(const [seq,epoch] of [...activeSlots]){
+   if(epoch<cutoff&&activeSlots.delete(seq)){
+     if(typeof rx?.reclaim==='function')rx.reclaim(seq);
+     else rx?.release?.(seq);
+     metrics.released++;
+   }
+ }
+ checkDrained();
 }
 app.on('before-quit',dispose);
 app.on('window-all-closed',()=>app.quit());
@@ -372,14 +393,42 @@ app.whenReady().then(async()=>{
    captureOpen:()=>!!(captureWin&&!captureWin.isDestroyed())});
  ipcMain.on('stage-gpu-enable',(e,yes)=>{
    if(e.sender!==desk.webContents || e.senderFrame!==desk.webContents.mainFrame)return;
-   enabled=yes===true;report('receive',{enabled});due=lastRx=performance.now();rxStall=false;
+   const next=yes===true;
+   if(next&&!enabled)rx?.resetSample?.();
+   enabled=next;report('receive',{enabled});due=lastRx=performance.now();rxStall=false;
    matchBy=due+3000;
+ });
+ ipcMain.handle('stage-gpu-drain',e=>{
+   if(!desk||desk.isDestroyed()||e.sender!==desk.webContents||e.senderFrame!==desk.webContents.mainFrame||
+     !e.senderFrame.url.startsWith(site+'/index.html?'))return false;
+   enabled=false;
+   if(pending===0&&activeSlots.size===0)return true;
+   return new Promise(resolve=>{
+     let settled=false;
+     const finish=()=>{
+       if(settled)return;
+       settled=true;clearTimeout(waitTimer);
+       drainWaiters=drainWaiters.filter(fn=>fn!==finish);
+       resolve(pending===0&&activeSlots.size===0);
+     };
+     const waitTimer=setTimeout(finish,250);
+     drainWaiters.push(finish);
+   });
  });
  desk.webContents.on('did-start-navigation',e=>{
    if(!e.isMainFrame||e.isSameDocument)return;
    // The old renderer cannot accept new textures while the document reloads.
    // In-flight promises still own their slots until Electron releases them.
    deskVersion=null;enabled=false;listening=false;generation++;pending=0;
+ });
+ desk.webContents.on('did-start-navigation',e=>{
+   if(!e.isMainFrame||e.isSameDocument)return;
+   const cutoff=generation;
+   clearTimeout(reclaimTimer);
+   // Any slot still unreleased after a reloaded document tears down is orphaned
+   // by Electron sharedTexture reload tracking and must be reclaimed so pool[12]
+   // cannot leak to exhaustion across song changes.
+   reclaimTimer=setTimeout(()=>reclaimStaleSlots(cutoff),1000);
  });
  desk.webContents.on('render-process-gone',()=>app.quit());
  desk.webContents.on('will-navigate',(e,url)=>{

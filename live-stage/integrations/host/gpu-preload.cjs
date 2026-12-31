@@ -120,6 +120,7 @@ if(location.origin==='http://127.0.0.1:17420' && location.pathname==='/index.htm
         if(typeof fn==='function')ipcRenderer.on('stage-away',(_,mode,token)=>fn(mode,token));
       },
       awayReady(token,wipe){if(Number.isSafeInteger(token))ipcRenderer.send('stage-away-ready',token,wipe===true)},
+      drainGpu(){enabled=false;return ipcRenderer.invoke('stage-gpu-drain')},
       receive(value){enabled=value===true;ipcRenderer.send('stage-gpu-enable',enabled)}
     });
   }
