@@ -1,0 +1,100 @@
+name: Build Windows Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'live-stage/**'
+      - 'electron/**'
+      - 'server/**'
+      - 'public/**'
+      - 'tools/**'
+      - 'native/**'
+      - 'package.json'
+      - '.github/workflows/build-windows-installer.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-installer:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Live Stage and security tests
+        run: |
+          node --test tests/live-stage-gpu-match.test.js tests/live-stage-host.test.js tests/live-stage-diagnostics.test.js tests/live-stage-framing.test.js tests/live-stage-home-scene.test.js tests/live-stage-messages-i18n.test.js tests/live-stage-quality.test.js tests/live-stage-desk-camera.test.js tests/live-stage-side-screens.test.js tests/live-stage-light-turns.test.js tests/live-stage-centre-screens.test.js tests/live-stage-package.test.js
+          node tools/ci/check-syntax.js
+          npm run test:security
+
+      - name: Build Spout2 native addon
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/prepare-spout-native.ps1
+
+      - name: Build Live Stage native binaries
+        shell: cmd
+        run: |
+          call live-stage\integrations\spout\build-native.cmd "%GITHUB_WORKSPACE%\.local"
+
+      - name: Build Vocal Engine and OBS Vocal Bridge
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File native/audio-engine/obs-bridge/windows/build-windows.ps1
+          New-Item -ItemType Directory -Force -Path native/audio-engine/bin | Out-Null
+          Copy-Item -LiteralPath native/audio-engine/obs-bridge/windows/out/engine/elitesand-vocal-engine.exe -Destination native/audio-engine/bin/elitesand-vocal-engine.exe -Force
+
+      - name: Build Windows Setup.exe installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-installer.ps1 -SkipTests
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: elitesand-pro-setup-win-x64
+          path: |
+            dist/releases/v*/installer/Elitesand Pro Setup *.exe
+            dist/releases/v*/installer/Elitesand Pro Setup *.exe.sha256
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = Get-ChildItem -Path "dist/releases" -Recurse -Filter "Elitesand Pro Setup *.exe" | Select-Object -First 1
+          $sha = Get-ChildItem -Path "dist/releases" -Recurse -Filter "Elitesand Pro Setup *.exe.sha256" | Select-Object -First 1
+          if (-not $exe) { throw "Installer exe not found" }
+          $tag = "v1.4.1-live-stage-fix"
+          $notes = @"
+          Patched build of Elitesand Pro 1.4.1 (commit $($env:GITHUB_SHA.Substring(0, 7))):
+          - Fixes DX11 12-slot shared-texture pool leak across song reloads (clean VideoFrame drain before reload + orphan slot reclamation).
+          - Fixes fallback model flash when switching from Chat Mode to Sing Mode / reloading songs (immediate sampled grid on Spout reconnect + bounded startup actor wait).
+          - Unsigned personal build (Windows SmartScreen may prompt on first launch).
+          "@
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = 'Stop'
+          if ($exists) {
+            gh release upload $tag $exe.FullName $sha.FullName --clobber
+            gh release edit $tag --notes $notes --target $env:GITHUB_SHA
+          } else {
+            gh release create $tag $exe.FullName $sha.FullName --title "Elitesand Pro 1.4.1 (Live Stage Fix)" --notes $notes --prerelease --target $env:GITHUB_SHA
+          }
