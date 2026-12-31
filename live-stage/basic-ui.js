@@ -17,6 +17,7 @@
   const localState = {
     initialized: false,
     rescueBust: false,
+    noFullBody: false,
     tweaks: {
       steady: false,
       moreSinger: false,
@@ -99,6 +100,21 @@
       } catch {}
     }
     return Boolean(localState.tweaks[key]);
+  }
+
+  function getNoFullBodyState() {
+    const api = getApi();
+    const apiState = readApiState();
+    if (apiState && typeof apiState.noFullBody === 'boolean') {
+      localState.noFullBody = apiState.noFullBody;
+    } else if (api && typeof api.getNoFullBody === 'function') {
+      try {
+        localState.noFullBody = Boolean(api.getNoFullBody());
+      } catch {}
+    } else if (typeof opts !== 'undefined' && opts && typeof opts.noFullBody === 'boolean') {
+      localState.noFullBody = opts.noFullBody;
+    }
+    return Boolean(localState.noFullBody);
   }
 
   function getMultiplierState() {
@@ -273,6 +289,24 @@
       tweakGroup.append(btn);
     }
 
+    const noFullBodyBtn = makeEl('button', '禁用全身鏡頭', 'basicTweakBtn');
+    noFullBodyBtn.id = 'noFullBodyBtn';
+    noFullBodyBtn.type = 'button';
+    noFullBodyBtn.dataset.opt = 'noFullBody';
+    noFullBodyBtn.setAttribute('aria-pressed', 'false');
+    noFullBodyBtn.onclick = () => {
+      const next = !getNoFullBodyState();
+      localState.noFullBody = next;
+      const api = getApi();
+      if (api && typeof api.setNoFullBody === 'function') {
+        api.setNoFullBody(next);
+      } else if (typeof pref === 'function') {
+        pref('noFullBody', next);
+      }
+      syncBasicOneClick();
+    };
+    tweakGroup.append(noFullBodyBtn);
+
     // Single-song tempo override segmented control
     const tempoField = makeEl('div', undefined, 'basicTempoField');
     const tempoLabel = makeEl('span', '拍速感覺', 'basicTempoLabel');
@@ -396,6 +430,7 @@
     if (resetBtn) {
       resetBtn.addEventListener('click', () => {
         localState.rescueBust = false;
+        localState.noFullBody = false;
         localState.tweaks.steady = false;
         localState.tweaks.moreSinger = false;
         localState.tweaks.lessFx = false;
@@ -415,6 +450,7 @@
       readyBadge,
       primaryPlay,
       rescueBtn,
+      noFullBodyBtn,
       styleSelect,
       tweakButtons,
       tempoLabel,
@@ -464,6 +500,7 @@
     for (const [key] of QUICK_TWEAKS) {
       setPressed(refs.tweakButtons[key], getTweakState(key));
     }
+    setPressed(refs.noFullBodyBtn, getNoFullBodyState());
 
     // Manual BPM is a separate single-song mode, not the automatic preset.
     // Keep getBpmMultiplier()'s existing null fallback for other callers.

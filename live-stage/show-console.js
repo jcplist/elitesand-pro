@@ -5,7 +5,7 @@ window.ShowConsole=(()=>{
  const P=window.ProShow;
  const tabs={ld:'燈光陣型',arena:'場館',movement:'燈具動態',laser:'雷射與氣氛',banks:'燈區',motion:'運鏡',wall:'VJ',typeStyle:'文字 PV'};
  let hallPage='score';
- let tab='ld',cameraGroup='',open=false,sceneId=null,lastStamp='',liveStamp='',mount,clipboard=null,less=false;
+ let tab='ld',cameraGroup='',open=false,sceneId=null,lastStamp='',liveStamp='',mount,clipboard=null,less=false,noFull=false;
  const by=(key,v)=>(key==='palette'&&window.StagePalettes?.custom(v)?.label)||
    (key==='motion'?P.cameras():P.catalog[key]||[]).find(x=>x[0]===v)?.[1];
  const elt=(tag,cls,text)=>el(tag,text,cls);
@@ -66,7 +66,9 @@ window.ShowConsole=(()=>{
    b.dataset.showKey=k;b.dataset.value=v;
    if(graph){const svg=icon(v);if(svg)b.prepend(svg)}
    if(!P.supported(k,v)){
-     b.disabled=true;b.title=quickTweaks.lessFx?'已啟用「少一點特效」':'此舞台未配置對應設備'
+     b.disabled=true;
+     b.title=k==='motion'&&opts.noFullBody&&window.ProCamera?.isFullBody?.(v)?'已啟用「禁用全身鏡頭」':
+       quickTweaks.lessFx?'已啟用「少一點特效」':'此舞台未配置對應設備'
    }
    return b
  }
@@ -247,7 +249,7 @@ window.ShowConsole=(()=>{
    invalidate()
  }
  function build(){
-   sceneId=track.world.scene;lastStamp=liveStamp='';less=quickTweaks.lessFx;
+   sceneId=track.world.scene;lastStamp=liveStamp='';less=quickTweaks.lessFx;noFull=Boolean(opts.noFullBody);
    const studio=sceneId==='studio';
    if(studio&&!['motion','typeStyle'].includes(tab))tab='motion';
    const center=elt('div','ldCenter'),nav=elt('div','ldNav');nav.id='ldTabs';
@@ -296,7 +298,7 @@ window.ShowConsole=(()=>{
    const title='燈控與演出'+(manual?' · 接管':'');
    print('showDesk',title);
    if(!open||view!=='pro')return;
-   if(sceneId!==track.world.scene||less!==quickTweaks.lessFx)build();
+   if(sceneId!==track.world.scene||less!==quickTweaks.lessFx||noFull!==Boolean(opts.noFullBody))build();
    const raw=P.snapshot();
    const i=atShot(t),shot=plan[i],edit=shot.cueEdit,active=P.read(shot,t);
    const cue=singerLighting.cue,cam=window.ProCamera?.onAir?.()||window.ProCamera?.current();
@@ -320,7 +322,7 @@ window.ShowConsole=(()=>{
    $('ldPaste').disabled=!clipboard||!!session.play;
    $('ldStage').disabled=!!session.play;
    $('ldBody').disabled=!!session.play;
-   const stamp=[P.version,i,session.play?.index??!!session.play,quickTweaks.lessFx,sceneId,JSON.stringify(edit?.show),edit?.wall,edit?.light,edit?.typeStyle,cam?.motion].join('|');
+   const stamp=[P.version,i,session.play?.index??!!session.play,quickTweaks.lessFx,Boolean(opts.noFullBody),sceneId,JSON.stringify(edit?.show),edit?.wall,edit?.light,edit?.typeStyle,cam?.motion].join('|');
    if(liveStamp!==stamp){
      liveStamp=stamp;
      const changes=$('ldChanges');changes.replaceChildren();

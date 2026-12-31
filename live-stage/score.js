@@ -173,7 +173,7 @@ function initScore(){
  on('prevCue',()=>chooseCue(selectedShot-1));on('nextCue',()=>chooseCue(selectedShot+1));
  for(const k of liveFieldKeys){
    const list=fields.find(f=>f[0]===k)[2],node=$('live-'+k);
-   fill(node,list);node.onchange=()=>pref(k,k==='fx'?+node.value:node.value)
+   fill(node,list);node.onchange=()=>pref(k,k==='fx'?+node.value:k==='noFullBody'?node.value==='true':node.value)
  }
  $('wallSrc').onchange=e=>{opts.wallSrc=+e.target.value;pref('wall','feed')};
 }

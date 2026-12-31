@@ -130,10 +130,25 @@ window.ProCamera=(()=>{
    rig.cueClock??={start,duration};
    return {motion,rig,splitRigs,pair,start,end,label:labels.get(motion)}
  }
+ const fullBodyIds=new Set([
+   'stageDolly','stageDollyWide','stageCrane','stageCraneWide','formationRail','formationOut','standsRail',
+   ...arenaMotions.map(([k])=>k),...audienceMotions.map(([k])=>k),...driveMotions,
+   'coldReveal','chorusRelease','eyePush','crashPush','venueWide','beamWide','mirrorFloor',
+   'split1x3','linkedMotion','studioBody','studioWide'
+ ]);
+ function isFullBody(id){
+   if(!id)return false;
+   if(fullBodyIds.has(id))return true;
+   const family=compositions[id]?.group;
+   if(family==='figures'||family==='vistas')return true;
+   if(typeof isFullBodyRoute==='function')return isFullBodyRoute(id);
+   const r=typeof routes!=='undefined'&&routes[id];
+   return Boolean(r&&(r.family==='unfold'||r.family==='approach'||(r.family==='scan'&&id!=='scanTurn'&&id!=='scanBow')))
+ }
  function resolve(shot,t,preroll=false){
    const op=window.ProShow?.read(shot,t);
    const id=op?.motion;
-   if(!id)return null;
+   if(!id||opts.noFullBody&&isFullBody(id))return null;
    const live=!Number.isFinite(op.motionEnd);
    if(live&&preroll)return null;
    const start=Number.isFinite(op.motionStart)?op.motionStart:shot.start;
@@ -201,6 +216,6 @@ window.ProCamera=(()=>{
    else if(r.formation==='iceLattice'&&r.dolly)motion='standsRail';
    return {motion,label:labels.get(motion)||motionNames[motion]||r.name}
  }
- return {choices,all:()=>Array.from(labels),group:id=>groups.get(id),current:()=>last,onAir,isManual,begin,incoming,distinct,
+ return {choices,all:()=>Array.from(labels),group:id=>groups.get(id),isFullBody,current:()=>last,onAir,isManual,begin,incoming,distinct,
    cut,restore:()=>{manualCamera=false}}
 })();

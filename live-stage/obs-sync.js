@@ -377,6 +377,8 @@
         playing: audio ? !audio.paused : false,
         place: opts?.place || 'tour',
         style: opts?.style || 'auto',
+        frame: opts?.frame || 'auto',
+        noFullBody: Boolean(opts?.noFullBody),
         lyricDetails: opts.lyricDetails || null,
         rescueBust: Boolean(typeof rescueBust !== 'undefined' && rescueBust.active),
         tweaks: typeof quickTweaks !== 'undefined' ? { ...quickTweaks } : null,
@@ -400,6 +402,12 @@
     }
     if (msg.style && msg.style !== opts.style && typeof pref === 'function') {
       pref('style', msg.style);
+    }
+    if (typeof msg.noFullBody === 'boolean' && msg.noFullBody !== Boolean(opts.noFullBody) && typeof pref === 'function') {
+      pref('noFullBody', msg.noFullBody);
+    }
+    if (msg.frame && msg.frame !== opts.frame && typeof pref === 'function') {
+      pref('frame', msg.frame);
     }
     if (typeof msg.rescueBust === 'boolean' && typeof toggleRescueBust === 'function' && msg.rescueBust !== rescueBust.active) {
       toggleRescueBust(msg.rescueBust);

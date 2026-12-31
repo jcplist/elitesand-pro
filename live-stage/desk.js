@@ -16,12 +16,13 @@ function notice(text){
  msgTimer=setTimeout(()=>$('msg').hidden=true,2600)
 }
 const fmt=t=>Math.floor(t/60).toString().padStart(2,'0')+':'+Math.floor(t%60).toString().padStart(2,'0');
-const liveFieldKeys=['typeStyle','wall','light','showPalette','keyBlend','frequency','fx','roam','atmosphere'];
+const liveFieldKeys=['typeStyle','wall','light','showPalette','keyBlend','frequency','fx','roam','atmosphere','noFullBody'];
 const paletteChoices=[['auto','依歌曲'],...ProShow.catalog.palette];
 const fields=[
  ['style','演出風格',Object.entries(styles).map(([k,s])=>[k,s.title])],
  ['place','舞台場景',Object.entries(places)],
  ['frame','鏡頭偏好',[['auto','自動構圖'],['face','臉部特寫為主'],['bust','半身為主'],['body','全身為主'],['wide','舞台遠景為主']]],
+ ['noFullBody','禁用全身鏡頭',[[false,'允許'],[true,'禁用']],true],
  ['pace','運鏡速度',[[.45,'極慢'],[.72,'慢'],[1,'標準'],[1.36,'快']],true],
  ['rate','切鏡頻率',[[.26,'長鏡'],[.4,'少'],[.64,'標準'],[1,'多']],true],
  ['fx','演出效果',[[0,'簡約'],[1,'自然'],[2,'華麗']],true],
@@ -55,7 +56,16 @@ function initFields(){
      fill(input,list);input.onchange=()=>pref(key,input.value);
      widgets[key]=()=>input.value=opts[key]
    }
-   area.append(input);$(i<8?'basics':'advanced').append(area)
+   area.append(input);$(i<9?'basics':'advanced').append(area)
+   if(key==='frame'){
+     widgets[key]=()=>{
+       const ban=Boolean(opts.noFullBody);
+       for(const option of input.options||[]){
+         if(option.value==='body'||option.value==='wide')option.disabled=ban
+       }
+       input.value=ban&&(opts.frame==='body'||opts.frame==='wide')?'auto':opts.frame
+     }
+   }
    if(key==='wall'){
      const row=el('div',undefined,'wallFieldRow');
      const mb=el('button','媒體');mb.type='button';mb.id='basicWallMediaBtn';mb.title='載入大螢幕影片、圖片或攝影機';
@@ -86,6 +96,12 @@ function pref(key,v){
  if(key==='place'&&wallFocus.active&&v==='studio')toggleWallFocus(false);
  if(['light','wall','typeStyle'].includes(key))window.ProShow?.drop(key);
  if(key==='showPalette')window.ProShow?.drop('palette');
+ if(key==='noFullBody'){
+   v=Boolean(v);
+   if(v&&(opts.frame==='body'||opts.frame==='wide'))opts.frame='auto';
+   if(v&&window.ProCamera?.isFullBody?.(window.ProShow?.snapshot?.().motion))window.ProShow.drop('motion');
+ }
+ if(key==='frame'&&opts.noFullBody&&(v==='body'||v==='wide'))v='auto';
  const lastStyle=activeStylePersonality();
  opts[key]=v;
  // The palette is read on the song clock. Leave live macros and shot timing intact.
@@ -102,7 +118,7 @@ function pref(key,v){
     const transition=styles[opts.style].transition;
     opts.transition=transition==='cut'?'mix':transition; // Cut stays a directing preference, not an AUTO transition type.
  }
- if(['place','rate','style'].includes(key)){
+ if(['place','rate','style','noFullBody'].includes(key)){
     makeShow(key==='place');
     if(key==='place'&&opts.style==='auto'){
        const style=activeStylePersonality();
@@ -112,6 +128,7 @@ function pref(key,v){
          makeShow();
        }
     }
+    if(key==='noFullBody'&&bus.mode==='auto'&&typeof follow==='function')follow(audio.currentTime);
  }
  else {resolveShowWall();plan=schedule();track.options.surface=opts.surface;track.options.bounce=opts.bounce}
  if(key==='place'&&wallFocus.active&&track?.world?.scene!=='studio'){
@@ -140,7 +157,7 @@ function syncControls(reuseMarks=false){
  Object.values(widgets).forEach(fn=>fn());
  for(const id of ['pref-atmosphere','live-atmosphere','q-atmosphere'])LiveLighting.setOptions($(id),track.world.scene);
  paintCues(reuseMarks===true);
- for(const k of liveFieldKeys)$('live-'+k).value=opts[k];
+ for(const k of liveFieldKeys)$('live-'+k).value=String(opts[k]);
  const studio=track.world.scene==='studio';
  for(const id of ['pref-showPalette','live-showPalette']){
    const select=$(id);

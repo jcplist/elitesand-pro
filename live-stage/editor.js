@@ -224,7 +224,7 @@ function validatePack(data){
  const count=data.rigs.length;
  valid(count>=BASE_CAMS&&count<=MAX_CAMS);
  // Prior packs have no wall or typography fields. Keep existing source choices.
- const values=data.version===1?{...baseline,...data.opts}:{atmosphere:'auto',showPalette:'auto',...data.opts};
+ const values=data.version===1?{...baseline,...data.opts}:{atmosphere:'auto',showPalette:'auto',noFullBody:false,...data.opts};
  // Accept only the catalog's documented legacy venue names. Normalize
  // before field validation, so the rest of a saved setup can survive.
  if(typeof values.place==='string'&&!Object.hasOwn(places,values.place)){
@@ -244,6 +244,7 @@ function validatePack(data){
      key==='pace'&&(values[key]===baseline.pace||factoryProfiles.some(p=>p.motionSpeed===values[key]))||
      key==='showPalette'&&window.StagePalettes?.custom(values[key]));cfg[key]=values[key]
  }
+ if(cfg.noFullBody&&(cfg.frame==='body'||cfg.frame==='wide'))cfg.frame='auto';
  for(const [id,allowed] of Object.entries({seconds:switchTimes,transition:Object.keys(transitions),lyricLayout:['full','art','single']})){
     valid(allowed.includes(values[id])||id==='seconds'&&factoryProfiles.some(p=>p.transitionSec===values[id]));cfg[id]=values[id]
  }

@@ -46,7 +46,7 @@ function direct(raw){
      ...(local.road||local.train?['rail','thread','skim']:[]),
      ...(local.pulse||local.fire?['snap','dive','swing']:[])
    ]);
-   const grade=[];const preference=options.frame;
+   const grade=[];const preference=options.noFullBody&&(options.frame==='body'||options.frame==='wide')?'auto':options.frame;
    for(const name in tracks){
     if(name==='away'&&label!=='outro'||name==='rail'&&!linear||name==='ring'&&!high&&pow<.68)continue;
     if(byFamily[options.family]&&!byFamily[options.family].has(name))continue;
@@ -76,7 +76,7 @@ function direct(raw){
    }
    const {name,open}=grade.sort((a,b)=>b.value-a.value)[0];stats[name]=(stats[name]||0)+1;
    if(!i||!cues.at(-1)?.[3]||r()<.57)side*=-1;
-   const lock=preference==='auto'||(i%6===4&&label!=='intro')?'auto':preference;
+   const lock=options.noFullBody?(preference==='face'?'face':i%3===1?'face':'bust'):preference==='auto'||(i%6===4&&label!=='intro')?'auto':preference;
    const dir=(r()<.5?1:-1),seat=centered.has(name)&&!['face','bust'].includes(lock)?0:side;
    const power=bounded(.49*pow+.19*song.drive+(high?.38:0));
    cues.push([t,name,song.words[i],seat,power,dir,label]);

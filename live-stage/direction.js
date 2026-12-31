@@ -17,8 +17,11 @@ function lightAtTime(t,shot,i,look){
  return clamp(gain,floor,ceiling)
 }
 function groupForShot(rule,goal,last,random){
- const pool=rule.shotPool.filter(group=>group!=='emptyStage');
- if(locks[opts.frame])return locks[opts.frame];
+ const noFullBody=Boolean(typeof opts!=='undefined'&&opts.noFullBody);
+ const frameLock=typeof effectiveFrameLock==='function'?effectiveFrameLock():(typeof locks!=='undefined'&&typeof opts!=='undefined'?locks[opts.frame]:'');
+ const filtered=rule.shotPool.filter(group=>group!=='emptyStage'&&(!noFullBody||group!=='figures'&&group!=='vistas'));
+ const pool=filtered.length?filtered:(noFullBody?['halves','faces']:rule.shotPool.filter(group=>group!=='emptyStage'));
+ if(frameLock)return frameLock;
  if(pool.includes(goal)&&goal!==last)return goal;
  const fresh=pool.filter(group=>group!==last);
  const groups=fresh.length?fresh:pool;
@@ -102,12 +105,14 @@ function driveRig(choice,s,sign,close=false){
  const rig=shotTemplate(0,choice);
  const duration=s.end-s.start,cap=Math.min(42,sourceCapabilitiesFor().maxYawDeg);
  const roll=Math.min(15,rollCapFor());
+ const noFullBody=Boolean(typeof opts!=='undefined'&&opts.noFullBody);
  // In the build-up keep the entire path inside the bust / face lane.
  // Preserve the push rather than holding a clipped height until mid-shot.
  const peak=Math.max(...rig.keys.map(k=>k.v[0]));
+ const capH=noFullBody?1.85:2.4;
  for(const {v} of rig.keys){
-   if(close&&peak>2.4){
-     const ratio=(2.4-1)/(peak-1),h=1+(v[0]-1)*ratio;
+   if((close||noFullBody)&&peak>capH){
+     const ratio=(capH-1)/(peak-1),h=1+(v[0]-1)*ratio;
      v[4]=Math.max(2.02,v[4]*h/v[0]);v[0]=h;v[1]=1.984-h*.361;
    }
    v[2]=clamp(sign*v[2],-cap,cap);
@@ -178,9 +183,10 @@ function arenaRig(s,choice){
    aperture:stands?.85:rail?3.4:1.45,edited:false,arena:true,crane:!rail,dolly:rail}
 }
 function arenaEnabled(){
+ const frameLock=typeof effectiveFrameLock==='function'?effectiveFrameLock():locks[opts.frame];
  return LiveStageDefaults.lighting.automaticLaserVenues.includes(track.world.scene)&&
-   !quickTweaks.steady&&!quickTweaks.moreSinger&&!quickTweaks.lessFx&&opts.fx>0&&
-   opts.roam!=='fixed'&&!locks[opts.frame]&&directorRuleFor('chorus').beat1Release&&
+   !quickTweaks.steady&&!quickTweaks.moreSinger&&!quickTweaks.lessFx&&!opts.noFullBody&&opts.fx>0&&
+   opts.roam!=='fixed'&&!frameLock&&directorRuleFor('chorus').beat1Release&&
    directorRuleFor('chorus').shotPool.includes('vistas')
 }
 // Move an existing camera cut onto the pickup, never the musical event.
@@ -216,8 +222,9 @@ function arenaPickups(parts,starts){
 // the camera already on air at its peak, never to a newly inserted cut.
 function formationTakes(list,isAuto){
  const takes=new Map();
+ const frameLock=typeof effectiveFrameLock==='function'?effectiveFrameLock():locks[opts.frame];
  if(track.world.scene==='studio'||quickTweaks.steady||quickTweaks.moreSinger||quickTweaks.lessFx||
-    locks[opts.frame]||!opts.fx||typeof LiveLighting==='undefined')return takes;
+    opts.noFullBody||frameLock||!opts.fx||typeof LiveLighting==='undefined')return takes;
  const events=LiveLighting.timeline?.()?.events||[];
  for(const event of events){
    if(!['whiteMatrix','eclipsePillars','strobeFreeze','iceLattice'].includes(event.effect))continue;
@@ -285,13 +292,15 @@ function finishDirection(list){
  const caps=sourceCapabilitiesFor(),limits=DIRECTOR_RULES.constraints;
  const white=track.world.scene==='studio';
  const style=activeStylePersonality();
+ const noFullBody=Boolean(opts.noFullBody);
+ const frameLock=typeof effectiveFrameLock==='function'?effectiveFrameLock():(typeof locks!=='undefined'?locks[opts.frame]:'');
  const isAuto=s=>!s.cueEdit?.locked&&s.cueEdit?.cam==null&&!s.cueEdit?.show?.motion&&!s.rig.edited&&opts.roam!=='fixed';
  const energetic=!white&&!quickTweaks.steady&&!quickTweaks.lessFx&&!quickTweaks.moreSinger&&
-   !locks[opts.frame]&&opts.fx>0&&['rock','concert','fast'].includes(style.key);
+   !frameLock&&opts.fx>0&&['rock','concert','fast'].includes(style.key);
  const recent=[],random=dice(track.world.seed^Math.imul(showSeed+1,0xb9db5));
  let lastDrive=-3;
  function chooseDrive(s,rule,sign){
-   const build=s.section==='pre_chorus';
+   const build=s.section==='pre_chorus'||noFullBody;
    const pool=(build?['snap','swing','pendulum','skim']:driveMotions)
      .map(id=>({id,score:random()-(recent.slice(-4).includes(id)?3:0)-
        .5*recent.filter(name=>name===id).length+(id==='snap'&&s.feel.mood==='accent'?.7:0)}))
@@ -299,7 +308,10 @@ function finishDirection(list){
    for(const {id} of pool){
      if((id==='boom'||id==='dive')&&s.end-s.start<3)continue;
      const rig=driveRig(id,s,sign,build);
-     if(!rule.shotPool.includes(roleAt(rig,(s.start+s.end)/2)))continue;
+     const midRole=roleAt(rig,(s.start+s.end)/2);
+     if(noFullBody&&(midRole==='figures'||midRole==='vistas'||rig.keys.some(k=>k.v[0]>=2.53||k.v[1]-k.v[0]*.5<=.05)))continue;
+     if(!noFullBody&&!rule.shotPool.includes(midRole))continue;
+     if(noFullBody&&rule.shotPool.some(g=>g==='halves'||g==='faces')&&!rule.shotPool.includes(midRole))continue;
      recent.push(id);return rig
    }
  }
@@ -319,7 +331,7 @@ function finishDirection(list){
      const push=s.specialMove==='prePush';
      const span=push?Math.min(duration,rule.preChorusPushSeconds||3):duration;
      s.rig.cueClock??={start:s.end-span,duration:span};
-     if(s.specialMove==='chorusRelease'&&!quickTweaks.steady&&(!s.rig.mount||s.rig.mount==='free')){
+     if(!noFullBody&&s.specialMove==='chorusRelease'&&!quickTweaks.steady&&(!s.rig.mount||s.rig.mount==='free')){
        const sign=s.rig.keys[0].v[2]<0?-1:1;
        // Refrains take turns between the crane and a designed opening, counted
        // back so the last one gets the crane. So does any that carries a light
@@ -351,7 +363,7 @@ function finishDirection(list){
      s.rig=formationRail(s,sign,formations.get(s),formationSide!==0&&s.arc.index%2===1);
      formationSide=sign;
      lastTrack=i
-   }else if(!quickTweaks.steady&&!locks[opts.frame]&&!s.split1x3&&!s.linkedMotion&&
+   }else if(!quickTweaks.steady&&!frameLock&&!s.split1x3&&!s.linkedMotion&&
        !list[i-1]?.linkedMotion&&!s.cueEdit?.key&&duration>=2.4&&
        (!s.rig.mount||s.rig.mount==='free')&&i-lastTrack>=2){
      const sign=snapshot(list[i-1]?.rig||s.rig,s.start).yaw>=0?-1:1;
@@ -366,7 +378,7 @@ function finishDirection(list){
        if(move)lastDrive=i
      }
      const reserved=quickTweaks.lessFx||!opts.fx||style.key==='minimal';
-     if(!move&&wide&&rule.shotPool.includes('figures')&&
+     if(!noFullBody&&!move&&wide&&rule.shotPool.includes('figures')&&
          (reserved?duration>=3.45&&i-lastTrack>=4:random()<(energetic?.57:.38))){
        const rail=concertMove(s,'dolly',sign,tracksUsed);
        if(rule.shotPool.includes(roleAt(rail,s.start+duration*.5))){move=rail;tracksUsed++}

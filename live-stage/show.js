@@ -88,13 +88,15 @@ function showParts(){
 // camera, restrained style or operator framing takes precedence over the hook.
 function concertAccents(){
  const sp=activeStylePersonality(),pace=track.audio.visualPace||'mid';
+ const noFullBody=Boolean(opts.noFullBody);
+ const frameLock=typeof effectiveFrameLock==='function'?effectiveFrameLock():locks[opts.frame];
  const enabled=track.world.scene!=='studio'&&!quickTweaks.steady&&!quickTweaks.lessFx&&
-   opts.roam!=='fixed'&&!locks[opts.frame]&&opts.fx>0&&!['ballad','cinema','minimal'].includes(sp.key);
+   opts.roam!=='fixed'&&!frameLock&&opts.fx>0&&!['ballad','cinema','minimal'].includes(sp.key);
  const hot=enabled&&pace!=='slow'&&(sp.key==='rock'||pace==='fast');
  const first=track.phrases[0]?.start??Infinity;
  const cold=DIRECTOR_RULES.sections.intro.coldOpen;
- return {hot,cold:hot&&!track.musicOnly&&first<=cold.introMax?cold:null,
-   beams:enabled&&pace!=='slow'&&(hot||sp.key==='concert')&&!quickTweaks.moreSinger&&
+ return {hot,cold:!noFullBody&&hot&&!track.musicOnly&&first<=cold.introMax?cold:null,
+   beams:!noFullBody&&enabled&&pace!=='slow'&&(hot||sp.key==='concert')&&!quickTweaks.moreSinger&&
      sp.allowVenueWide!==false&&sp.maxVenueWide>0&&opts.atmosphere!=='off'}
 }
 // Only borrow a real break between sung lines. Sample the *original* musical
@@ -339,7 +341,19 @@ function arcAt(i){
 function storyGoal(arc,feel,rng){
  const {part,index,last,progress,lead}=arc;
  const moreSinger=typeof quickTweaks!=='undefined'&&quickTweaks.moreSinger;
- if(locks[opts.frame])return locks[opts.frame];
+ const frameLock=typeof effectiveFrameLock==='function'?effectiveFrameLock():locks[opts.frame];
+ if(frameLock)return frameLock;
+ if(opts.noFullBody){
+   if(part==='ochisabi')return 'faces';
+   if(part==='intro')return lead?'halves':'faces';
+   if(part==='outro')return progress<.42&&arc.end<track.meta.duration-.5?'halves':'faces';
+   if(part==='interlude')return 'halves';
+   if(part==='bridge')return lead?'faces':'halves';
+   if(part==='pre_chorus')return progress>.32?'faces':'halves';
+   if(part==='verse')return lead?'halves':feel.mood==='soft'||rng()<.37?'faces':'halves';
+   if(part==='chorus'&&lead)return 'halves';
+   return rng()<(moreSinger?.48:.40)?'faces':'halves'
+ }
  if(part==='ochisabi')return 'faces';
  if(part==='intro')return moreSinger?(lead?'figures':'halves'):(lead?'vistas':'figures');
  if(part==='outro')return progress<.42&&arc.end<track.meta.duration-.5?'halves':(moreSinger?'figures':'vistas');
@@ -566,6 +580,9 @@ const phraseViews={
 // Match rig.js dramatic trajectory routes to their natural shot scale, section & flair (fx 0/1/2).
 const rigRoutesFor=(part,group,fx=1)=>{
  if(typeof routes==='undefined'||typeof routeGroups==='undefined'||fx<=0)return [];
+ const noFullBody=Boolean(typeof opts!=='undefined'&&opts.noFullBody);
+ const fullRoute=id=>typeof isFullBodyRoute==='function'?isFullBodyRoute(id):(routes[id]?.family==='unfold'||routes[id]?.family==='approach'||(routes[id]?.family==='scan'&&id!=='scanTurn'&&id!=='scanBow'));
+ const ok=id=>routes[id]&&(!noFullBody||!fullRoute(id));
  const calm=['bridge','ochisabi','outro'].includes(part);
  const hot=['chorus','pre_chorus','interlude'].includes(part);
  const bold=fx>=2;
@@ -574,20 +591,21 @@ const rigRoutesFor=(part,group,fx=1)=>{
    if(hot)base.push('inWaist','inProfile','scanBreath','scanBow');
    else if(calm)base.push('inProfile','scanBow');
    if(bold&&hot)base.push('scanTurn','inShoulderL','inShoulderR');
-   return base.filter(id=>routes[id]);
+   return base.filter(ok);
  }
  if(group==='figures'){
+   if(noFullBody)return [];
    const base=[...(routeGroups.unfold||[])];
    if(hot)base.push('inLow','inHigh','scanFall','scanCrown');
    if(bold&&hot)base.push('scanToe','scanHem','inFoot');
-   return base.filter(id=>routes[id]);
+   return base.filter(ok);
  }
  if(group==='faces'){
    const base=['inHead','inShoulderL','inShoulderR'];
    if(hot)base.push('scanRise','scanTurn');
    else if(!calm)base.push('scanRise');
    if(bold&&hot)base.push('inHigh','inLow');
-   return base.filter(id=>routes[id]);
+   return base.filter(ok);
  }
  return [];
 };
@@ -636,6 +654,9 @@ function storyCameras(){
  const steady=typeof quickTweaks!=='undefined'&&quickTweaks.steady;
  const moreSinger=typeof quickTweaks!=='undefined'&&quickTweaks.moreSinger;
  const lessFx=typeof quickTweaks!=='undefined'&&quickTweaks.lessFx;
+ const noFullBody=Boolean(opts.noFullBody);
+ const frameLock=typeof effectiveFrameLock==='function'?effectiveFrameLock():locks[opts.frame];
+ const fullRig=r=>typeof isFullBodyRig==='function'?isFullBodyRig(r):Boolean(r&&!r.emptyStage&&r.keys?.some(k=>k.v[0]>=2.53||k.v[1]-k.v[0]*.5<=.05));
  const caps=typeof sourceCapabilitiesFor==='function'?sourceCapabilitiesFor():{maxYawDeg:42,dutchTiltRangeDeg:{min:-15,max:15}};
  const rollCap=typeof rollCapFor==='function'?rollCapFor():15;
  const white=track.world.scene==='studio';
@@ -660,34 +681,43 @@ function storyCameras(){
    const rule=directorRuleFor(arc.part),edit=editFor(start,end),last=history.at(-1);
    // Intro faces and outro figures are reserved for the two timed accents.
    const reserved=arc.part==='intro'?'faces':arc.part==='outro'?'figures':null;
-   const pool=rule.shotPool.filter(g=>g!==reserved);
-   const ordinary=pool.some(g=>g!=='emptyStage')?pool:rule.shotPool;
+   const roleOk=g=>!noFullBody||g!=='figures'&&g!=='vistas';
+   const pool=rule.shotPool.filter(g=>g!==reserved&&roleOk(g));
+   const fallbackPool=rule.shotPool.filter(roleOk);
+   const rawOrdinary=pool.some(g=>g!=='emptyStage')?pool:fallbackPool;
+   const ordinary=noFullBody&&!rawOrdinary.some(g=>g!=='emptyStage')?['halves','faces']:rawOrdinary;
    const goal=groupForShot({shotPool:ordinary},storyGoal(arc,feel,random),list.at(-1)?.role,random);
    const previous=list.at(-1),opener=openers.get(arc.part);
    let best=-Infinity,id=0;
-   for(const ch of channels){
-     if(ch===last)continue;
-     const role=roleAt(rigs[ch],start+duration*.5);
-     let w=style.weights[ch]??style.weights[['figures','halves','faces','vistas'].indexOf(role)];
-     if(!w)continue;
-     const trend=signature?.selected?signature.bias[arc.part]?.[role]??signature.bias.all[role]??0:0;
-     const hits=bigrams.get(last+'-'+ch)||0;
-     const allowed=locks[opts.frame]?role===goal:ordinary.includes(role);
-     const score=(allowed?0:-18)+.38*w+random()*2.4+trend*4+(goal===role?(locks[opts.frame]?11:arc.lead?6.5:2.35):0)
-       -(role===previous?.role?2:0)-(history.slice(-3).includes(ch)?1:0)-hits*.61
-       -(arc.lead&&opener===ch?3:0)-(arc.quiet&&ch===4?2:0);
-     if(score>best){best=score;id=ch}
-   }
+   const pickChannel=(allowRepeat,allowFullFixed)=>{
+     for(const ch of channels){
+       if(!allowRepeat&&ch===last)continue;
+       if(noFullBody&&!allowFullFixed&&(opts.roam==='fixed'||rigs[ch].edited)&&fullRig(rigs[ch]))continue;
+       const role=roleAt(rigs[ch],start+duration*.5);
+       let w=style.weights[ch]??style.weights[['figures','halves','faces','vistas'].indexOf(role)];
+       if(!w)continue;
+       const trend=signature?.selected?signature.bias[arc.part]?.[role]??signature.bias.all[role]??0:0;
+       const hits=bigrams.get(last+'-'+ch)||0;
+       const allowed=frameLock?role===goal:ordinary.includes(role);
+       const score=(allowed?0:-18)+.38*w+random()*2.4+trend*4+(goal===role?(frameLock?11:arc.lead?6.5:2.35):0)
+         -(role===previous?.role?2:0)-(history.slice(-3).includes(ch)?1:0)-hits*.61
+         -(arc.lead&&opener===ch?3:0)-(arc.quiet&&ch===4?2:0);
+       if(score>best){best=score;id=ch}
+     }
+   };
+   pickChannel(false,false);
+   if(best===-Infinity&&noFullBody)pickChannel(true,false);
+   if(best===-Infinity)pickChannel(false,true);
    if(edit?.cam!=null&&rigs[edit.cam])id=edit.cam;
    const pair=last+'-'+id;bigrams.set(pair,(bigrams.get(pair)||0)+1);
    if(arc.lead)openers.set(arc.part,id);
    const base=rigs[id],nativeGroup=compositions[base.choice]?.group;
    // Frame selection is independent of the available switching bus.
-   const group=locks[opts.frame]||(!ordinary.includes(nativeGroup)||nativeGroup===previous?.role&&goal!==nativeGroup?goal:nativeGroup);
+   const group=frameLock||(!ordinary.includes(nativeGroup)||nativeGroup===previous?.role&&goal!==nativeGroup?goal:nativeGroup);
    let rig=base,specialMove='';
    const canAutoRig=!edit?.locked&&!base.edited&&edit?.cam==null&&!edit?.show?.motion&&opts.roam!=='fixed';
-   const automatic=canAutoRig&&!white&&!steady&&!locks[opts.frame]&&(!base.mount||base.mount==='free');
-   const mirror=automatic&&mirrored&&!mirrorUsed&&!moreSinger&&duration>=3.5&&rule.shotPool.includes('vistas')&&
+   const automatic=canAutoRig&&!white&&!steady&&!frameLock&&(!base.mount||base.mount==='free');
+   const mirror=automatic&&!noFullBody&&mirrored&&!mirrorUsed&&!moreSinger&&duration>=3.5&&rule.shotPool.includes('vistas')&&
      (arc.part==='bridge'||arc.hook&&!arc.lead&&lyrical)&&previous&&
      (previous.length||['halves','faces'].includes(roleOf([snapshot(previous.rig,start).h])));
    const isPreChorusFinalPush=arc.part==='pre_chorus'&&nextPart?.label==='chorus'&&rule.shotPool.includes('faces');
@@ -695,32 +725,32 @@ function storyCameras(){
    if(edit?.locked&&edit.lockedRig?.keys?.length){
      rig=copy(edit.lockedRig);
      if(rig.take){rig.take.start=start;rig.take.duration=duration}
-   }else if(automatic&&i===0&&cold&&duration>=cold.min&&duration<=cold.max&&rule.shotPool.includes('faces')&&
+   }else if(automatic&&!noFullBody&&i===0&&cold&&duration>=cold.min&&duration<=cold.max&&rule.shotPool.includes('faces')&&
        nextPart&&directorRuleFor(nextPart.label).shotPool.some(g=>g==='figures'||g==='vistas')){
      specialMove='coldOpen';
      rig=accentTake(specialMove,start,end)
-   }else if(automatic&&previous?.specialMove==='coldOpen'){
+   }else if(automatic&&!noFullBody&&previous?.specialMove==='coldOpen'){
      specialMove='coldReveal';
      rig=rule.shotPool.includes('vistas')?chorusReleaseRig(start,duration,seed):
        accentTake(specialMove,start,end)
-   }else if(automatic&&hot&&arc.part==='outro'&&i===cues.length-1&&duration>=2.2&&rule.shotPool.includes('figures')){
+   }else if(automatic&&!noFullBody&&hot&&arc.part==='outro'&&i===cues.length-1&&duration>=2.2&&rule.shotPool.includes('figures')){
      specialMove='eyePush';
      rig=accentTake(specialMove,start,end)
    }else if(mirror){
      specialMove='mirrorFloor';mirrorUsed=true;
      rig=mirrorFloorRig(start,duration)
-   }else if(!white&&canAutoRig&&!locks[opts.frame]&&arc.part==='ochisabi'&&rule.shotPool.includes('faces')){
+   }else if(!white&&canAutoRig&&!frameLock&&arc.part==='ochisabi'&&rule.shotPool.includes('faces')){
      rig=ochisabiLockRig(start,duration);specialMove='ochisabiLock'
-   }else if(!white&&canAutoRig&&!locks[opts.frame]&&isPreChorusFinalPush){
+   }else if(!white&&canAutoRig&&!frameLock&&isPreChorusFinalPush){
      const prevX=previous?.rig.keys.at(-1).v[5]||.3;
      const fxLevel=lessFx?0:(opts.fx??sp.fx??1);
      rig=preChorusPushRig(start,duration,-Math.sign(prevX||1),(seed>>>3)+arc.index,fxLevel);specialMove='prePush'
-   }else if(!white&&canAutoRig&&!locks[opts.frame]&&arc.part==='chorus'&&arc.lead&&rule.beat1Release&&rule.shotPool.includes('vistas')){
+   }else if(!white&&canAutoRig&&!frameLock&&!noFullBody&&arc.part==='chorus'&&arc.lead&&rule.beat1Release&&rule.shotPool.includes('vistas')){
      const fxLevel=lessFx?0:(opts.fx??sp.fx??1);
      rig=chorusReleaseRig(start,duration,(seed>>>7)+i,fxLevel);specialMove='chorusRelease'
-   }else if(!white&&canAutoRig&&!locks[opts.frame]&&rule.shotPool.includes('halves')&&arc.part==='bridge'&&arc.lead&&duration>=5.5){
+   }else if(!white&&canAutoRig&&!frameLock&&rule.shotPool.includes('halves')&&arc.part==='bridge'&&arc.lead&&duration>=5.5){
      rig=bridgeCooldownRig(start,duration,(seed>>>11)+i);specialMove='bridgePush'
-   }else if(canAutoRig&&group){
+   }else if((canAutoRig||noFullBody&&!edit?.locked&&edit?.cam==null&&!edit?.show?.motion&&fullRig(rig))&&group){
      const fxLevel=lessFx?0:(opts.fx??sp.fx??1);
      const shotRng=dice(seed^Math.imul(i+1,197347));
      const name=phraseView(arc.part,group,paths,shotRng,fxLevel);
@@ -803,7 +833,7 @@ function storyCameras(){
        transition='flash';length=Math.min(.38,duration*.25);lastSpecialShot=i
      }else if(automatic&&hot&&canSpecial&&wipes<1&&(lift||returnToSinger)&&rule.transitions.includes('wipe')){
        transition='wipe';length=clamp(track.beat,.34,.56);lastSpecialShot=i;wipes++
-     }else if(sp.key==='lyricpv'&&!usedGlyph&&canSpecial&&canAutoRig&&!white&&!locks[opts.frame]&&
+     }else if(sp.key==='lyricpv'&&!usedGlyph&&canSpecial&&canAutoRig&&!white&&!frameLock&&
          opts.fx===2&&opts.lyrics&&opts.lyricLayout!=='single'&&(edit?.typeStyle||opts.typeStyle)==='auto'&&
          arc.hook&&arc.lead&&nextPart?.label==='chorus'&&rule.transitions.includes('glyph')&&
          duration>=3.2&&hasVocalDuring(end-.92,end+.28)){
@@ -837,7 +867,7 @@ function storyCameras(){
      (arc.part==='outro'&&i===cues.length-1&&duration>=7.5));
    // Tasteful architectural detail cutaways (max 1-2 per song, fx>=2, pure instrumental only).
    const canEmptyDetail=!white&&!specialMove&&!previous?.emptyStage&&!previous?.venueShot&&
-     rule.allowVenueWide!==false&&sp.allowVenueWide!==false&&canAutoRig&&!locks[opts.frame]&&
+     rule.allowVenueWide!==false&&sp.allowVenueWide!==false&&canAutoRig&&!(typeof effectiveFrameLock==='function'?effectiveFrameLock():locks[opts.frame])&&
      pureInstrumental&&emptyViewCount<maxEmptyViews&&(i-lastEmptyShot)>=3&&
      !beam&&!arc.partObj.beamOnly&&duration>=3.2&&duration<=9.5&&
      (arc.part==='interlude'||
@@ -858,7 +888,7 @@ function storyCameras(){
      }
    }else if(!white&&!specialMove&&!(arc.part==='intro'&&nextPart?.label!=='intro')&&
       rule.allowVenueWide&&rule.shotPool.includes('vistas')&&sp.allowVenueWide!==false&&opts.fx>0&&
-      venueCount<maxVenue-reserve&&!moreSinger&&pureInstrumental&&canAutoRig&&!locks[opts.frame]&&
+      venueCount<maxVenue-reserve&&!moreSinger&&!noFullBody&&pureInstrumental&&canAutoRig&&!frameLock&&
       !previous?.venueShot&&(regular||beam||laser&&duration>=2.35)){
      shot.rig=singerWideRig(start,duration,(seed+i)%2?1:-1,laser||beam);
      shot.specialMove=shot.rig.choice;
@@ -867,7 +897,7 @@ function storyCameras(){
    }
    // 1x3 Vertical Tri-Split upgrade: 1番 sequential -> 2番+ Chorus mid-shots (never steals Pre-Chorus final push-in!)
    const maxSplits=sp.maxSplits??2;
-   const eligible1x3=canAutoRig&&!white&&rule.allowSplit1x3&&Boolean(sp.allowSplit1x3)&&!lessFx&&!steady&&opts.fx>0&&!shot.emptyStage&&!edit?.locked&&!locks[opts.frame]&&
+   const eligible1x3=canAutoRig&&!white&&!noFullBody&&rule.allowSplit1x3&&Boolean(sp.allowSplit1x3)&&!lessFx&&!steady&&opts.fx>0&&!shot.emptyStage&&!edit?.locked&&!frameLock&&
      duration>=3.0&&splitCount<maxSplits&&(i-lastSplitShot)>=5&&
      arc.part==='chorus'&&arc.index>=(rule.split1x3MinChorusIndex??1)&&!arc.lead&&!specialMove;
    if(eligible1x3&&(splitCount===0||random()<.55)){
@@ -884,7 +914,7 @@ function storyCameras(){
  }
 
  // Match motion first, then apply the transition budget to the final shot order.
- if(!white&&sp.allowLinked!==false&&opts.autoCut==='style'&&opts.roam!=='fixed'&&!locks[opts.frame]&&!steady){
+ if(!white&&!noFullBody&&sp.allowLinked!==false&&opts.autoCut==='style'&&opts.roam!=='fixed'&&!frameLock&&!steady){
    const maxLinked=sp.maxLinked??1;
    for(let i=0;i<list.length-1&&linkedCount<maxLinked;i++){
      const a=list[i],b=list[i+1];

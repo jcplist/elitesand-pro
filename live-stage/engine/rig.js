@@ -63,6 +63,7 @@ function scheduleRigs(song){
     let score=-Infinity;
     if(!pick)for(const name of only||Object.keys(routes)){
       const r=routes[name],k=r.family;
+      if(o.noFullBody&&(k==='unfold'||k==='approach'||(k==='scan'&&name!=='scanTurn'&&name!=='scanBow')))continue;
       if(!only&&own!=='auto'&&own!==r.kind)continue;
       if(!only&&short&&k!=='settle')continue;
       const feet=/Foot|Toe|Crown|Breath|Hem/.test(name),motif=name.replace(/^(out|in|land|scan)/,'');

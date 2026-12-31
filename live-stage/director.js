@@ -32,7 +32,7 @@ function shotTemplate(i,choice=presets[i]){
    keys:points.map((a,k)=>({at:Math.round(1000*k/(points.length-1)),v:a.map((n,j)=>j===5?(i===3?0:[1,-1,-1,0,1,1,1,-1,1,-1,1,-1][i]*n):n).map(limitAxis)})),edited:false}
 }
 const defaultRigs=()=>channels.map(i=>shotTemplate(i));
-const baseline={style:'auto',pace:.88,rate:.64,place:'tidal',frame:'auto',fx:1,surface:'venue',bounce:0,
+const baseline={style:'auto',pace:.88,rate:.64,place:'tidal',frame:'auto',noFullBody:false,fx:1,surface:'venue',bounce:0,
  opacity:33,frequency:'normal',transition:'mix',seconds:.8,lyricLayout:'full',lyrics:true,keySrc:2,led:false,ledSrc:2,autoCut:'style',typeStyle:'auto',wall:'auto',wallSrc:2,light:'auto',showPalette:'auto',keyBlend:'auto',roam:'auto',atmosphere:'auto'};
 let opts={...baseline},rigs=defaultRigs(),plan=[],songSource;
 const bus={pg:0,pv:2,level:0,direction:1,transition:'mix',mode:'auto',key:false,autoKey:0,autoSrc:1,fade:0,ftb:false,locked:false,frozen:false,run:null,blackRun:null};
@@ -275,6 +275,20 @@ function poseFor(rig,t,base,u=phase(rig,t)){
 const roleOf=v=>v[0]>=4.36?'vistas':v[0]>=2.53?'figures':v[0]>=1.12?'halves':'faces';
 const roleAt=(rig,t)=>roleOf(interp(rig,phase(rig,t)));
 const locks={face:'faces',bust:'halves',wide:'vistas',body:'figures'};
+const isFullBodyRole=role=>role==='figures'||role==='vistas';
+const isFullBodyPose=v=>Array.isArray(v)&&(v[0]>=2.53||v[1]-v[0]*.5<=.05);
+const isFullBodyRig=rig=>Boolean(rig&&!rig.emptyStage&&Array.isArray(rig.keys)&&rig.keys.some(k=>isFullBodyPose(k?.v)));
+const isFullBodyRoute=id=>{
+ const r=typeof routes!=='undefined'&&routes[id];
+ if(!r)return false;
+ for(const u of [0,.25,.5,.75,1]){
+   const y=mix(r.start[0],r.end[0],u)+r.curve[0]*Math.sin(u*PI);
+   const h=mix(r.start[1],r.end[1],u)+r.curve[1]*Math.sin(u*PI);
+   if(h>=2.53||y-h*.5<=.05)return true
+ }
+ return false
+};
+const effectiveFrameLock=()=>opts.noFullBody&&(opts.frame==='body'||opts.frame==='wide')?'':locks[opts.frame]||'';
 const busRig=new Map();
 // A pose must really show a crisp full body (both feet planted) or a true
 // chest/waist-up bust (frame bottom cleanly at waist or chest, never legs/hips).
@@ -499,6 +513,7 @@ function take(auto){
 }
 function keyMacro(){
  if(bus.key||bus.autoKey>0){takeover('manual',false);setLayer(0,0);invalidate();return}
+ if(opts.noFullBody){notice('已啟用「禁用全身鏡頭」，無法使用全身疊影');return}
  if(layers.fx[0].src==='media'&&window.DeskMedia?.get(0)){notice('KEY 1 已選用外部來源。若要疊上半身機位，請先在 KEY 1 移除該來源。');return}
  const t=audio.currentTime;
  const order=[2,1,...channels.filter(c=>c!==2&&c!==1)].filter(c=>channels.includes(c));
@@ -555,6 +570,23 @@ window.LiveStageAPI={
    return quickTweaks[key]
  },
  getQuickTweak:(key)=>Boolean(typeof quickTweaks!=='undefined'&&quickTweaks[key]),
+ setNoFullBody(active){
+   const next=Boolean(active);
+   if(typeof pref==='function')pref('noFullBody',next);
+   else {
+     opts.noFullBody=next;
+     if(next&&(opts.frame==='body'||opts.frame==='wide'))opts.frame='auto';
+     if(typeof makeShow==='function'&&track){
+       makeShow();
+       if(bus.mode==='auto'&&typeof follow==='function')follow(audio.currentTime);
+       if(typeof syncControls==='function')syncControls();
+       invalidate()
+     }
+   }
+   if(typeof window.syncBasicOneClick==='function')window.syncBasicOneClick();
+   return Boolean(opts.noFullBody)
+ },
+ getNoFullBody:()=>Boolean(opts.noFullBody),
  setBpmMultiplier(val){
    const mode=val===0.5?'half':val===1?'original':val===2?'double':'auto';
    if(typeof setSongPulseMode==='function')setSongPulseMode(mode);
@@ -593,6 +625,7 @@ window.LiveStageAPI={
    const sp=this.getResolvedStyle();
    return {
      rescueBust:rescueBust.active,
+     noFullBody:Boolean(opts.noFullBody),
      style:opts.style,
      resolvedStyle:sp.key,
      resolvedStyleTitle:sp.title,
