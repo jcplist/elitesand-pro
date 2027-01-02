@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MPL-2.0
+﻿# SPDX-License-Identifier: MPL-2.0
 # 安裝聲嶼人聲橋接的 OBS 外掛到「目前電腦的 OBS 外掛資料夾」，不需要系統管理員權限。
 #   預設位置：C:\ProgramData\obs-studio\plugins\elitesand-vocal-bridge\（OBS 30 起支援；OBS 33 仍會載入）
 #   可攜版 OBS：-PortableObs <OBS 資料夾>（裡面有 bin\64bit\obs64.exe 的那一層）
@@ -77,28 +77,32 @@ foreach ($Name in $PluginNames) {
         Fail "無法寫入 $binDst（$($_.Exception.Message)）。這台電腦的 ProgramData 權限被收緊了：請改用「以系統管理員身分執行」，或用 -PortableObs 安裝到可攜版 OBS。" 3
     }
     $manifest = Join-Path $dataDst 'install-manifest.txt'
-    if (Test-Path (Join-Path $binDst "$Name.dll")) {
-        $bak = "$root.bak-$(Get-Date -Format yyyyMMdd-HHmmss)"
-        Write-Host "已有舊版本，先備份到：$bak"
-        New-Item -ItemType Directory -Force -Path $bak | Out-Null
-        Copy-Item (Join-Path $binDst "$Name.*") $bak
-        if (Test-Path $dataDst) { Copy-Item -Recurse $dataDst (Join-Path $bak 'data') }
+    try {
+        if (Test-Path (Join-Path $binDst "$Name.dll")) {
+            $bak = "$root.bak-$(Get-Date -Format yyyyMMdd-HHmmss)"
+            Write-Host "已有舊版本，先備份到：$bak"
+            New-Item -ItemType Directory -Force -Path $bak | Out-Null
+            Copy-Item (Join-Path $binDst "$Name.*") $bak -Force
+            if (Test-Path $dataDst) { Copy-Item -Recurse -Force $dataDst (Join-Path $bak 'data') }
+        }
+        $files = @()
+        foreach ($f in Get-ChildItem (Join-Path $Src 'bin\64bit') -File) {
+            Copy-Item $f.FullName $binDst -Force
+            $files += (Join-Path $binDst $f.Name)
+        }
+        foreach ($f in Get-ChildItem (Join-Path $Src 'data') -Recurse -File) {
+            $rel = $f.FullName.Substring((Join-Path $Src 'data').Length + 1)
+            $dst = Join-Path $dataDst $rel
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
+            Copy-Item $f.FullName $dst -Force
+            $files += $dst
+        }
+        $lines = @("# 聲嶼 OBS 橋接外掛安裝清單 ($Name) $(Get-Date)") + ($files | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLower())  $_" })
+        $lines + "manifest  $manifest" | Set-Content -Path $manifest -Encoding UTF8
+    } catch [System.UnauthorizedAccessException] {
+        Fail "無法寫入 $root（$($_.Exception.Message)）。這台電腦的 ProgramData 權限被收緊了：請改用「以系統管理員身分執行」，或用 -PortableObs 安裝到可攜版 OBS。" 3
     }
-    $files = @()
-    foreach ($f in Get-ChildItem (Join-Path $Src 'bin\64bit') -File) {
-        Copy-Item $f.FullName $binDst -Force
-        $files += (Join-Path $binDst $f.Name)
-    }
-    foreach ($f in Get-ChildItem (Join-Path $Src 'data') -Recurse -File) {
-        $rel = $f.FullName.Substring((Join-Path $Src 'data').Length + 1)
-        $dst = Join-Path $dataDst $rel
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
-        Copy-Item $f.FullName $dst -Force
-        $files += $dst
-    }
-    $lines = @("# 聲嶼 OBS 橋接外掛安裝清單 ($Name) $(Get-Date)") + ($files | ForEach-Object {
-        "$((Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLower())  $_" })
-    $lines + "manifest  $manifest" | Set-Content -Path $manifest -Encoding UTF8
 }
 Write-Host ''
 Write-Host '完成。打開 OBS 後：'

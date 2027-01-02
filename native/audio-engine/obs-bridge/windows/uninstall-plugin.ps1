@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MPL-2.0
+﻿# SPDX-License-Identifier: MPL-2.0
 # 移除聲嶼人聲橋接的 OBS 外掛：只刪安裝清單上的檔案，不碰 OBS 的其他設定。
 #
 # 移除之前會掃描 OBS 的場景集合檔：如果有麥克風還停在「待命」（外掛暫時把它的輸出軌道設成全部不勾，

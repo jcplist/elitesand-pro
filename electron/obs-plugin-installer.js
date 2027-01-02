@@ -98,14 +98,21 @@ function createObsInstaller(kit, { run = promisify(execFile), env = process.env,
       const before = await state();
       if (before === 'installed' || before === 'unavailable') return before;
       const exe = path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      await run(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned',
+      await run(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
         '-File', path.join(kit, 'install-plugin.ps1')], {
         windowsHide: true, shell: false, timeout: 60000, cwd: kit, env,
       });
-      return await state() === 'installed' ? 'installed' : 'verify_failed';
+      const after = await state();
+      if (after !== 'installed') {
+        console.error('[ObsPluginInstaller] post-install verify failed:', after);
+        return 'verify_failed';
+      }
+      return 'installed';
     } catch (e) {
       if (e.code === 2) return 'obs_open';
       if (e.code === 3 || e.code === 'EACCES' || e.code === 'EPERM') return 'unavailable';
+      const detail = String(e?.stderr || e?.stdout || e?.message || '').trim().slice(0, 400);
+      console.error('[ObsPluginInstaller] install failed:', { code: e?.code, detail });
       return 'install_failed';
     } finally {
       installing = false;

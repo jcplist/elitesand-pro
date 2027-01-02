@@ -472,4 +472,21 @@ test('update notices (Cloudflare gate, GitHub checker, remote announcements) def
   }
 });
 
+test('Windows PowerShell 5.1 installer scripts keep UTF-8 BOM and obs-plugin-installer uses Bypass', () => {
+  const scripts = [
+    '../native/audio-engine/obs-bridge/windows/install-plugin.ps1',
+    '../native/audio-engine/obs-bridge/windows/uninstall-plugin.ps1',
+    '../native/audio-engine/obs-bridge/windows/build-windows.ps1',
+    '../tools/build-installer.ps1',
+  ];
+  for (const rel of scripts) {
+    const buf = fs.readFileSync(path.join(__dirname, rel));
+    assert.ok(buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf,
+      `${rel} must begin with UTF-8 BOM (EF BB BF) so Windows PowerShell 5.1 does not misparse CJK strings as ANSI quotes`);
+  }
+  const installerSrc = fs.readFileSync(path.join(__dirname, '../electron/obs-plugin-installer.js'), 'utf8');
+  assert.match(installerSrc, /'-ExecutionPolicy',\s*'Bypass'/);
+});
+
+
 

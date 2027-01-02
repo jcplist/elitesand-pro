@@ -673,6 +673,7 @@
       const musicBridgeApi = window.ElitesandShell?.musicBridge || null;
       let obsBridgeAvailable = false;
       let obsBridgeInfo = null;
+      let obsInstallFailed = false;
 
       // 還原上次選過的偏移／開關／音量狀態（裝置下拉選單的還原值要等 populateDevices() 建好
       // 選項後才套得上，見下面 fillSelect 的 savedId 參數）。
@@ -732,7 +733,7 @@
           obsInstallBtn.textContent = window.I18n ? window.I18n.t(btnKey) : btnKey;
         }
         if (obsRevealBtn) {
-          obsRevealBtn.hidden = pluginState !== 'unavailable';
+          obsRevealBtn.hidden = pluginState !== 'unavailable' && !obsInstallFailed;
         }
         if (obsStatusEl) {
           let text = '';
@@ -762,6 +763,7 @@
         if (res?.ok && res.result) {
           obsBridgeInfo = res.result;
           obsBridgeAvailable = Boolean(res.result.available);
+          if (res.result.pluginState === 'installed') obsInstallFailed = false;
         } else {
           obsBridgeInfo = null;
           obsBridgeAvailable = false;
@@ -790,16 +792,20 @@
             const res = await musicBridgeApi.installPlugin();
             const state = res?.ok ? res.result?.pluginState : null;
             if (state === 'installed') {
+              obsInstallFailed = false;
               AppShared.showToast(window.I18n.t('dualAudio.obsInstallSuccess'), 'success');
             } else if (state === 'obs_open') {
               AppShared.showToast(window.I18n.t('dualAudio.obsInstallObsOpen'), 'warning');
             } else if (state === 'unavailable') {
+              obsInstallFailed = true;
               AppShared.showToast(window.I18n.t('dualAudio.obsInstallDenied'), 'warning');
               void musicBridgeApi.revealPlugin?.();
             } else {
+              obsInstallFailed = true;
               AppShared.showToast(window.I18n.t('dualAudio.obsInstallFailed'), 'error');
             }
           } catch (_) {
+            obsInstallFailed = true;
             AppShared.showToast(window.I18n.t('dualAudio.obsInstallFailed'), 'error');
           } finally {
             obsInstallBtn.disabled = false;

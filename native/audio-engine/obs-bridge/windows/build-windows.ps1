@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MPL-2.0
+﻿# SPDX-License-Identifier: MPL-2.0
 # 聲嶼人聲橋接：Windows 一鍵建置（OBS 外掛＋人聲引擎＋診斷工具）
 #
 # 只檢查與提示，不會自動安裝任何系統層級的東西。

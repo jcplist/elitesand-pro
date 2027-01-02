@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$OutputRoot = "",
   [switch]$Release,
   [switch]$SkipTests
