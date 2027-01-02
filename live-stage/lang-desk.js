@@ -1116,4 +1116,9 @@ window.StageLocale.add({
   "進度色恢復自動": ["Reset progress color to auto","進行色を自動に戻す","진행색 자동 설정 복원","进度色恢复自动","Restablecer el color de progreso a auto"],
   "字幕描邊色碼": ["Outline color code","字幕の縁のカラーコード","자막 윤곽 코드","字幕描边色码","Código hexadecimal del contorno de la letra"],
   "字幕描邊恢復自動": ["Reset outline color to auto","字幕の縁を自動に戻す","자막 윤곽 자동 설정 복원","字幕描边恢复自动","Restablecer el contorno de la letra a auto"],
+  "禁用全身鏡頭": ["Ban full-body shots","全身ショットを禁止","전신 샷 금지","禁用全身镜头","Prohibir planos de cuerpo entero"],
+  "允許": ["Allow","許可","허용","允许","Permitir"],
+  "禁用": ["Ban","禁止","금지","禁用","Prohibir"],
+  "已啟用「禁用全身鏡頭」": ["Full-body shots banned","全身ショット禁止が有効","전신 샷 금지 사용 중","已启用「禁用全身镜头」","Planos de cuerpo entero prohibidos"],
+  "已啟用「禁用全身鏡頭」，無法使用全身疊影": ["Full-body shots are banned. Full-body overlay is unavailable.","全身ショットが禁止されているため、全身オーバーレイは使えません。","전신 샷이 금지되어 전신 오버레이를 사용할 수 없습니다.","已启用「禁用全身镜头」，无法使用全身叠影","Los planos de cuerpo entero están prohibidos; la superposición de cuerpo entero no está disponible."],
 });

@@ -347,8 +347,10 @@ globalThis.SoloCamera=(()=>{
  // edit, especially where an upbeat straddles a chorus downbeat.
  const at=(s,t)=>s?.inserts?.find(c=>c.start<=t&&t<c.end);
  function assign(list,style,history){
+   const noFullBody=Boolean(typeof opts!=='undefined'&&opts.noFullBody);
+   const frameLock=typeof effectiveFrameLock==='function'?effectiveFrameLock():locks[opts.frame];
    if(!list.length||track.world.scene==='studio'||track.musicOnly||!opts.fx||style.key==='cinema'||
-      opts.roam==='fixed'||locks[opts.frame]||quickTweaks.steady||quickTweaks.lessFx||
+      opts.roam==='fixed'||frameLock||quickTweaks.steady||quickTweaks.lessFx||
       quickTweaks.moreSinger||editedStarts||style.key==='minimal'||
       opts.autoCut!=='style'&&opts.autoCut!=='cut')return;
    const seed=track.world.seed^Math.imul(showSeed+1,7919)^history.salt();
@@ -463,6 +465,7 @@ globalThis.SoloCamera=(()=>{
      const exit=after&&history.sample(at(after,end)?.rig||after.rig,end);
      const allowed=(id,k)=>{
        const cue=times[k]<first.end?first:list[j],role=splitRole(id);
+       if(noFullBody&&(role==='figures'||role==='vistas'||id==='shoeInsert'))return false;
        return !(partialFeed&&isDetail(id))&&directorRuleFor(cue.section).shotPool.includes(role)&&
          (role!=='vistas'||style.allowVenueWide!==false)
      };
@@ -524,7 +527,7 @@ globalThis.SoloCamera=(()=>{
      if(forbidden(s.start,27)||paths.some(p=>Math.abs(p.start-s.start)<5))continue;
      const affinity={handInsert:.23*f.rap+.22*f.attack,shoulderInsert:.27*f.pause+.21*f.change,
        shoeInsert:.26*f.lift+.18*f.energy};
-     const best=details.filter(id=>!used.has(id))
+     const best=details.filter(id=>!used.has(id)&&!(noFullBody&&id==='shoeInsert'))
        .map(id=>({id,rank:affinity[id]+pick()*.46-.19*history.lastUse(id)})).sort((a,b)=>b.rank-a.rank)[0];
      if(!best)break;
      const id=best.id;used.add(id);number++;

@@ -272,8 +272,11 @@ globalThis.ShotPlanner=(()=>{
    const first=describe(s,s.rig),prev=list[i-1],next=list[i+1],f=phrase(s);
    const fixed=()=>[{...first,score:0,f}];
    if(!eligible(s,prev,isAuto)||prev?.cueEdit?.transition||s.end-s.start<1.5)return fixed();
-   const roles=directorRuleFor(s.section).shotPool.filter(id=>id!=='emptyStage'&&
+   const noFullBody=Boolean(typeof opts!=='undefined'&&opts.noFullBody);
+   const rawRoles=directorRuleFor(s.section).shotPool.filter(id=>id!=='emptyStage'&&
+     (!noFullBody||id!=='figures'&&id!=='vistas')&&
      !(id==='vistas'&&(quickTweaks.moreSinger||style.allowVenueWide===false)));
+   const roles=noFullBody&&!rawRoles.length?['halves','faces']:rawRoles;
    const choices=[],seen=new Set(),side=rnd()<.5?1:-1;
    const accent=Math.max(f.returnHit,f.lift*.76,f.change*.72,s.arc.emphasis?.72:0);
    const punch=Math.max(f.peak,accent),quiet=1-f.energy;
@@ -281,6 +284,7 @@ globalThis.ShotPlanner=(()=>{
    const width=f.pause*.52+punch*.54+(s.arc.lead?.25:0)+(direction===0?.28:0);
    const offer=(x,w)=>{
      if(seen.has(x.id)||!roles.includes(x.role))return;
+     if(noFullBody&&typeof isFullBodyRig==='function'&&isFullBodyRig(x.rig))return;
      seen.add(x.id);
      const isWide=x.role==='vistas',portrait=x.role==='faces'||x.role==='halves';
      const fast=clamp(x.energy*1.6);
@@ -464,7 +468,8 @@ globalThis.ShotPlanner=(()=>{
    s.role=roleAt(s.rig,s.start+.5*span)
  }
  function arrange(list,isAuto,style){
-   if(opts.roam==='fixed'||locks[opts.frame]||quickTweaks.steady||!opts.fx||style.key==='minimal'||!list.length)return;
+   const frameLock=typeof effectiveFrameLock==='function'?effectiveFrameLock():locks[opts.frame];
+   if(opts.roam==='fixed'||frameLock||quickTweaks.steady||!opts.fx||style.key==='minimal'||!list.length)return;
    const seed=track.world.seed^offset^Math.imul(showSeed+3,0xf14653);
    const direction=(seed>>>16)%4;
    const options=list.map((s,i)=>candidates(s,i,list,isAuto,style,dice(seed^Math.imul(i+1,0x1c4d5)),direction));

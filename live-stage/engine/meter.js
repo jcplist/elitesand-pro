@@ -190,11 +190,12 @@ function choosePulse(audio,lyrics,setting='auto'){
      onsetRate:+r.onsetRate.toFixed(2),hotRms:+r.hotRms.toFixed(2),vocalSpeed:+r.speed.toFixed(2),lineSpan:+r.span.toFixed(2),
      reason:manual?'manual':mode!=='auto'?mode:autoDouble?'fastVocal':slow?(vocalHalf||softBallad)?'phrasing':'accents':refine?'drift':'raw'}}
 }
-const directorDefaults={pace:1,rate:.64,bounce:0,surface:'venue',amount:1,frame:'auto',family:'auto',route:'auto',meter:'auto',place:'tour',detail:'fine'};
-const prefsAllowed={pace:[.45,.72,1,1.36,1.75],rate:[.26,.4,.64,1,1.48,2],bounce:[0,1],surface:['venue','dry','soft','glass'],amount:[.54,1,1.28],frame:['auto','bust','body','wide','face'],family:['auto','calm','travel','orbit','lift','pulse','faces','halves','figures','vistas','settle','unfold','approach','scan'],route:['auto'],meter:['auto','original','half','double'],place:Object.keys(places),detail:['fine','light']};
+const directorDefaults={pace:1,rate:.64,bounce:0,surface:'venue',amount:1,frame:'auto',noFullBody:false,family:'auto',route:'auto',meter:'auto',place:'tour',detail:'fine'};
+const prefsAllowed={pace:[.45,.72,1,1.36,1.75],rate:[.26,.4,.64,1,1.48,2],bounce:[0,1],surface:['venue','dry','soft','glass'],amount:[.54,1,1.28],frame:['auto','bust','body','wide','face'],noFullBody:[false,true],family:['auto','calm','travel','orbit','lift','pulse','faces','halves','figures','vistas','settle','unfold','approach','scan'],route:['auto'],meter:['auto','original','half','double'],place:Object.keys(places),detail:['fine','light']};
 function preferences(input={}){
  const v={...directorDefaults};
- for(let k in v){let x=typeof v[k]==='number'?+input[k]:input[k];if(prefsAllowed[k].includes(x))v[k]=x}
+ for(let k in v){let x=typeof v[k]==='number'?+input[k]:typeof v[k]==='boolean'?(input[k]===true||input[k]==='true'||input[k]==='1'?true:input[k]===false||input[k]==='false'||input[k]==='0'?false:input[k]):input[k];if(prefsAllowed[k].includes(x))v[k]=x}
+ if(v.noFullBody&&(v.frame==='body'||v.frame==='wide'))v.frame='auto';
  if(input.meter&&typeof input.meter==='object')v.meter=pulseChoice(input.meter);
  if(routeGroups[v.family]?.includes(input.route))v.route=input.route;
  return v

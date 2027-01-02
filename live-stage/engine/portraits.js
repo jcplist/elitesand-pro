@@ -57,15 +57,16 @@ addViews('vistas',[
 function arrangePortraits(song){
  const {options:o,moves,cues,world}=song;
  const rand=dice(world.seed^0x2625a4);
- const count={},recent=[],all=Object.keys(portraitFamilies);
+ const count={},recent=[],all=o.noFullBody?['faces','halves']:Object.keys(portraitFamilies);
  let lastFace=-2,last=-2,lastGroup='';
- const groupMode=!!portraitFamilies[o.family];
+ const groupMode=!!portraitFamilies[o.family]&&(!o.noFullBody||o.family==='faces'||o.family==='halves');
  for(const [i,m] of moves.entries()){
     const cue=cues[i],role=cue[6],span=(cues[i+1]?.[0]??song.meta.duration)-cue[0];
     let group=groupMode?o.family:portraitKey[m.lock];
+    if(o.noFullBody&&(group==='figures'||group==='vistas'))group='halves';
     // Let a long instrumental pickup establish the venue. Retain lyric space whenever singing starts within this shot.
     const pickup=(song.phrases[0]?.start||0)-cue[0];
-    if(i===0&&o.family==='auto'&&o.frame==='auto'&&pickup>=2.4&&span>=2.55){
+    if(i===0&&!o.noFullBody&&o.family==='auto'&&o.frame==='auto'&&pickup>=2.4&&span>=2.55){
        const row=['vistasHall','vistasZoom','vistasSlide','vistasRise'];
        const tight=['bamboo','pier','platform','festival','sakura','drive'].includes(world.scene);
        const opening=row[(world.seed>>>1)%(tight?2:row.length)];
@@ -78,9 +79,9 @@ function arrangePortraits(song){
     if(!group&&o.frame==='auto'&&o.family==='auto'&&vocal&&span>=3.15&&i-lastFace>=6)group='faces';
     if(!group){
       if(i-last<2||span<2.35||routes[m.name]||rand()>.64)continue;
-      const set=role==='intro'||role==='interlude'||role==='outro'?['figures','vistas','vistas']:role==='chorus'?['faces','figures','halves','figures']:['faces','faces','halves','figures'];
+      const set=o.noFullBody?['faces','halves']:role==='intro'||role==='interlude'||role==='outro'?['figures','vistas','vistas']:role==='chorus'?['faces','figures','halves','figures']:['faces','faces','halves','figures'];
       group=set[Math.floor(rand()*set.length)];
-      if(group===lastGroup)group=all[(all.indexOf(group)+1)%4]
+      if(group===lastGroup)group=all[(all.indexOf(group)+1)%all.length]
     }
     if(group==='faces')lastFace=i;
     const list=routeGroups[group];

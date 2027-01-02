@@ -368,12 +368,18 @@ function applyTimelinePatch(patch) {
     const edit = { ...shot.cueEdit };
     let changed = false;
 
+    const noFullBody = Boolean(typeof opts !== 'undefined' && opts.noFullBody);
     if (typeof f.cam === 'number' && Number.isInteger(f.cam) && f.cam >= 0 && f.cam < rigs.length) {
-      shot.id = f.cam;
-      if (typeof rigs[f.cam] !== 'undefined') shot.rig = copy(rigs[f.cam]);
-      edit.cam = f.cam;
-      if (edit.locked) edit.lockedRig = copy(shot.rig);
-      changed = true;
+      if (noFullBody && typeof isFullBodyRig === 'function' && isFullBodyRig(rigs[f.cam])) {
+        report.fallbackApplied = true;
+        report.rejectedTargets.push(op.targetId + ':full_body_banned');
+      } else {
+        shot.id = f.cam;
+        if (typeof rigs[f.cam] !== 'undefined') shot.rig = copy(rigs[f.cam]);
+        edit.cam = f.cam;
+        if (edit.locked) edit.lockedRig = copy(shot.rig);
+        changed = true;
+      }
     }
     if (typeof f.transition === 'string' && VALID_TRANSITIONS.has(f.transition)) {
       shot.transition = f.transition === 'cut' ? 'mix' : f.transition;
@@ -411,10 +417,15 @@ function applyTimelinePatch(patch) {
       changed = true;
     }
     if (typeof f.split1x3 === 'boolean') {
-      shot.split1x3 = f.split1x3 && !shot.key && !shot.emptyStage;
-      edit.split1x3 = shot.split1x3;
-      if(shot.split1x3)shot.splitRigs=buildSplit1x3Rigs(shot.start,shot.end-shot.start,cueIdx);
-      changed = true;
+      if (f.split1x3 && noFullBody) {
+        report.fallbackApplied = true;
+        report.rejectedTargets.push(op.targetId + ':full_body_banned');
+      } else {
+        shot.split1x3 = f.split1x3 && !shot.key && !shot.emptyStage;
+        edit.split1x3 = shot.split1x3;
+        if(shot.split1x3)shot.splitRigs=buildSplit1x3Rigs(shot.start,shot.end-shot.start,cueIdx);
+        changed = true;
+      }
     }
     if (typeof f.emptyStage === 'boolean' && f.emptyStage && typeof emptyCutawayRig === 'function') {
       shot.rig = emptyCutawayRig(shot.id, shot.start, shot.end - shot.start, cueIdx + 7);

@@ -196,6 +196,29 @@ window.ProCamera=(()=>{
    rig.cueClock??={start,duration};
    return {motion,rig,splitRigs,pair,start,end,label:labels.get(motion)}
  }
+ const fullBodyIds=new Set([
+   'stageDolly','stageDollyWide','stageCrane','stageCraneWide','formationRail','formationOut','standsRail',
+   ...concert.map(([k])=>k),...headlines.filter(([k])=>k!=='liveHand').map(([k])=>k),
+   ...rear.map(([k])=>k),...balcony.map(([k])=>k),
+   ...arenaMotions.map(([k])=>k),...audienceMotions.map(([k])=>k),...driveMotions,
+   'trussReveal','longLens','dollyZoom','floorRush','skyJib','whipPan','hiddenCut','stillHold','lyricPass','lockedArc',
+   'shoeRise','sideSnap','pitLift','lowTraverse','gestureOpen','shoeInsert','pulseDuo','pulseTrio','pulseQuartet',
+   'coldReveal','chorusRelease','chorusArc','chorusDive','eyePush','crashPush','venueWide','beamWide','mirrorFloor',
+   'split1x3','linkedMotion','studioBody','studioWide','studioBodyOut','studioWideIn'
+ ]);
+ function isFullBody(id){
+   if(!id)return false;
+   if(fullBodyIds.has(id))return true;
+   const soloMove=globalThis.SoloCamera?.move?.(id);
+   if(soloMove){
+     if(soloMove.keys.some(k=>typeof isFullBodyPose==='function'?isFullBodyPose(k.slice(1)):k[1]>=2.53||k[2]-k[1]*.5<=.05))return true;
+   }
+   const family=compositions[id]?.group;
+   if(family==='figures'||family==='vistas')return true;
+   if(typeof isFullBodyRoute==='function')return isFullBodyRoute(id);
+   const r=typeof routes!=='undefined'&&routes[id];
+   return Boolean(r&&(r.family==='unfold'||r.family==='approach'||(r.family==='scan'&&id!=='scanTurn'&&id!=='scanBow')))
+ }
  // A saved camera contains self-contained paths. No pointers to the song,
  // the clipboard or another CAM survive a copy. Times are source seconds.
  const clone=x=>JSON.parse(JSON.stringify(x));
@@ -348,6 +371,7 @@ window.ProCamera=(()=>{
    const op=offline?shot.cueEdit?.show:window.ProShow?.read(shot,t);
    const id=op?.motion;
    if(typeof id!=='string'||!id||id==='captured'&&op.cameraTake?.scene!==track.world.scene)return null;
+   if(typeof opts!=='undefined'&&opts.noFullBody&&isFullBody(id))return null;
    const live=!offline&&!Number.isFinite(op.motionEnd);
    if(live&&preroll)return null;
    const start=!offline&&Number.isFinite(op.motionStart)?op.motionStart:shot.start;
@@ -421,6 +445,6 @@ window.ProCamera=(()=>{
  }
  return {choices,registerVenue,editable,capture,editCurrent,validTake,retime,bank,asDraft,components,warm,
    safetyRig:(id,t,duration)=>build(id,t,t+duration).rig,
-   all:()=>Array.from(labels),group:id=>groups.get(id),current:()=>last,onAir,isManual,begin,incoming,distinct,
+   all:()=>Array.from(labels),group:id=>groups.get(id),isFullBody,current:()=>last,onAir,isManual,begin,incoming,distinct,
    cut,restore:()=>{manualCamera=false}}
 })();

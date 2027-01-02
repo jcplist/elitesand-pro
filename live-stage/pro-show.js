@@ -69,7 +69,7 @@ window.ProShow=(()=>{
    if(arenaKeys.includes(k))return (!quickTweaks.lessFx||v==='off')&&ArenaLD.supports(scene(),k,v);
    if(k==='solo')return typeof v==='string'&&v.startsWith('zone_'+scene()+'_');
    if(k==='cameraTake')return v?.scene===scene()&&!!window.ProCamera?.validTake?.(v);
-   if(k==='motion')return v==='captured'?!!window.ProCamera?.validTake:cameras().some(([id])=>v===id);
+   if(k==='motion')return (v==='captured'?!!window.ProCamera?.validTake:cameras().some(([id])=>v===id))&&!(typeof opts!=='undefined'&&opts.noFullBody&&window.ProCamera?.isFullBody?.(v));
    if(k==='ldTrack')return scene()!=='studio'&&v?.scene===scene()&&Number.isSafeInteger(v.run)&&Number.isFinite(v.origin)&&v.origin>=0;
    if(k==='passIn'||k==='passOut')return scene()!=='studio'&&!quickTweaks.lessFx&&!track.musicOnly&&Number.isFinite(v)&&v>=0&&v<=1;
    if(k.startsWith('zone_'))return k.startsWith('zone_'+scene()+'_')&&Number.isFinite(v)&&v>=0&&v<=1;
@@ -195,9 +195,9 @@ window.ProShow=(()=>{
    const play=preview?null:session.play,raw=preview?empty:play?play.show||empty:live;
    const q=s?.cueEdit?.show;
    if(!q&&raw===empty)return empty;
-   const delta=play?.delta||0,paused=audio.paused;
+   const delta=play?.delta||0,paused=audio.paused,noFull=Boolean(typeof opts!=='undefined'&&opts.noFullBody);
    if(cached?.t===t&&cached.s===s&&cached.q===q&&cached.raw===raw&&cached.paused===paused&&
-      cached.scene===scene()&&cached.less===quickTweaks.lessFx&&cached.delta===delta)return cached.out;
+      cached.scene===scene()&&cached.less===quickTweaks.lessFx&&cached.noFull===noFull&&cached.delta===delta)return cached.out;
    const out=filtered(q);
    for(const key of timed)if(out[key]!=null){
      out[key+'Start']=s.start;
@@ -228,7 +228,7 @@ window.ProShow=(()=>{
      for(let i=0;i<(scenery?.userData.lampGains?.length||0);i++)out[zoneKey(i)]=+(out.solo===zoneKey(i))
    }
    if(!out.ld&&(out.section||out.sweep&&out.sweep!=='off'))out.ld='off';
-   cached={t,s,q,raw,paused,scene:scene(),less:quickTweaks.lessFx,delta,out};
+   cached={t,s,q,raw,paused,scene:scene(),less:quickTweaks.lessFx,noFull,delta,out};
    return out
  }
  // Zero is a real blackout on a circuit. Never write over an unrelated
