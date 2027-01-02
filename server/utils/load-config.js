@@ -22,12 +22,12 @@ const DEFAULTS = {
   maxCacheEntries: 500,
   // 使用者自行指定的 FFmpeg 路徑（選填，留空則自動偵測／可按需下載，見 ffmpeg-provider.js）
   ffmpegPath: '',
-  // 官方公開 repo；可在 config.js 覆蓋成其他 fork，空字串可停用。
-  updateCheckRepo: 'z22115554/elitesand-pro',
+  // 預設停用 GitHub 更新檢查，避免自建版跳出上游更新通知（可在 config.js 自行填 repo 重新啟用）。
+  updateCheckRepo: '',
   // 更新檢查間隔（毫秒）
   updateCheckIntervalMs: 6 * 60 * 60 * 1000,
-  // 純 JSON 遠端公告；後端會做大小、欄位、版本、期限與 HTTPS 驗證並快取到 data/。
-  announcementUrl: 'https://raw.githubusercontent.com/z22115554/elitesand-pro/main/announcement.json',
+  // 預設停用遠端公告，避免自建版跳出上游公告或升級橫幅（可在 config.js 自行填 URL 重新啟用）。
+  announcementUrl: '',
   announcementCheckIntervalMs: 30 * 60 * 1000,
   // BetterLyrics(boidu) API key：boidu 對「未快取」的歌要求 X-API-Key，沒 key 只抓得到已快取(熱門)歌。
   // 留空＝不帶 key（仍可抓快取歌；大部分 Apple 歌詞由 paxsenix 免 key 覆蓋）。也可用環境變數 BETTERLYRICS_API_KEY。

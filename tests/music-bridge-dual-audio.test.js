@@ -403,6 +403,7 @@ test('all 5 locales define every OBS Direct Dual Audio i18n key', () => {
     'dualAudio.obsDirectOption',
     'dualAudio.obsInstallPlugin',
     'dualAudio.obsUpdatePlugin',
+    'dualAudio.obsRevealPlugin',
     'dualAudio.obsRefreshStatus',
     'dualAudio.obsUsageHint',
     'dualAudio.obsStatusNotInstalled',
@@ -429,3 +430,46 @@ test('all 5 locales define every OBS Direct Dual Audio i18n key', () => {
     }
   }
 });
+
+test('#dual-audio-obs-panel does not use .field-hint so Settings Slim keeps install button visible', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '../public/css/panel.css'), 'utf8');
+  const start = html.indexOf('id="dual-audio-obs-panel"');
+  assert.ok(start > 0, 'missing #dual-audio-obs-panel in index.html');
+  const openTagStart = html.lastIndexOf('<div', start);
+  const nextField = html.indexOf('id="dual-audio-headphone-device"', start);
+  assert.ok(openTagStart >= 0 && nextField > start);
+  const panelBlock = html.slice(openTagStart, nextField);
+
+  assert.doesNotMatch(panelBlock, /\bfield-hint\b/,
+    '#dual-audio-obs-panel and its children must not use .field-hint (hidden by .sslim-cards > .card:not(.sslim-help-open) .field-hint)');
+  assert.match(panelBlock, /id="dual-audio-obs-install"/);
+  assert.match(panelBlock, /id="dual-audio-obs-reveal"/);
+  assert.match(panelBlock, /id="dual-audio-obs-refresh"/);
+  assert.match(css, /\.dual-audio-obs-panel\[hidden\]\s*\{\s*display:\s*none;/);
+});
+
+test('update notices (Cloudflare gate, GitHub checker, remote announcements) default to disabled', async () => {
+  const mainSrc = fs.readFileSync(path.join(__dirname, '../electron/main.js'), 'utf8');
+  assert.match(mainSrc, /ELITESAND_ENABLE_CLOUDFLARE_UPDATES\s*=\s*'0'/);
+  assert.match(mainSrc, /ELITESAND_DISABLE_UPDATE_CHECK\s*=\s*'1'/);
+  assert.match(mainSrc, /ELITESAND_DISABLE_ANNOUNCEMENTS\s*=\s*'1'/);
+
+  const cfg = require('../server/utils/load-config');
+  assert.equal(cfg.updateCheckRepo, '');
+  assert.equal(cfg.announcementUrl, '');
+
+  const { checkForUpdate } = require('../server/services/update-checker');
+  const prev = process.env.ELITESAND_DISABLE_UPDATE_CHECK;
+  try {
+    process.env.ELITESAND_DISABLE_UPDATE_CHECK = '1';
+    const res = await checkForUpdate({ force: true });
+    assert.equal(res.enabled, false);
+    assert.equal(res.hasUpdate, false);
+  } finally {
+    if (prev === undefined) delete process.env.ELITESAND_DISABLE_UPDATE_CHECK;
+    else process.env.ELITESAND_DISABLE_UPDATE_CHECK = prev;
+  }
+});
+
+

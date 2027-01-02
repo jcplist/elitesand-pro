@@ -660,6 +660,7 @@
       const obsPanel = document.getElementById('dual-audio-obs-panel');
       const obsStatusEl = document.getElementById('dual-audio-obs-status');
       const obsInstallBtn = document.getElementById('dual-audio-obs-install');
+      const obsRevealBtn = document.getElementById('dual-audio-obs-reveal');
       const obsRefreshBtn = document.getElementById('dual-audio-obs-refresh');
       const toggle = document.getElementById('dual-audio-mode-toggle');
       const offsetSlider = document.getElementById('dual-audio-sync-offset');
@@ -730,6 +731,9 @@
           obsInstallBtn.dataset.i18n = btnKey;
           obsInstallBtn.textContent = window.I18n ? window.I18n.t(btnKey) : btnKey;
         }
+        if (obsRevealBtn) {
+          obsRevealBtn.hidden = pluginState !== 'unavailable';
+        }
         if (obsStatusEl) {
           let text = '';
           if (pluginState === 'absent') text = window.I18n.t('dualAudio.obsStatusNotInstalled');
@@ -774,6 +778,9 @@
       }
       if (obsRefreshBtn) {
         obsRefreshBtn.addEventListener('click', () => { void refreshObsBridgeInfo(); });
+      }
+      if (obsRevealBtn) {
+        obsRevealBtn.addEventListener('click', () => { void musicBridgeApi?.revealPlugin?.(); });
       }
       if (obsInstallBtn) {
         obsInstallBtn.addEventListener('click', async () => {

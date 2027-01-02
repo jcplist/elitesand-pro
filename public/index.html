@@ -3457,13 +3457,14 @@
                 <label data-i18n="dualAudio.streamDevice">觀眾／OBS 裝置</label>
                 <select id="dual-audio-stream-device" class="input" disabled><option value="" data-i18n="dualAudio.selectPlaceholder">（先按上面「重新整理裝置清單」）</option></select>
               </div>
-              <div id="dual-audio-obs-panel" class="field-hint mt-8" hidden>
-                <div id="dual-audio-obs-status" role="status" aria-atomic="true"></div>
-                <div class="mt-8" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <div id="dual-audio-obs-panel" class="dual-audio-obs-panel mt-8" hidden>
+                <div id="dual-audio-obs-status" class="dual-audio-obs-status" role="status" aria-atomic="true"></div>
+                <div class="dual-audio-obs-actions mt-8">
                   <button id="dual-audio-obs-install" class="btn btn-sm btn-primary" type="button" hidden data-i18n="dualAudio.obsInstallPlugin">安裝／更新 OBS 伴奏外掛</button>
+                  <button id="dual-audio-obs-reveal" class="btn btn-sm" type="button" hidden data-i18n="dualAudio.obsRevealPlugin">開啟外掛安裝資料夾</button>
                   <button id="dual-audio-obs-refresh" class="btn btn-sm" type="button" data-i18n="dualAudio.obsRefreshStatus">重新檢查連線</button>
                 </div>
-                <p class="field-hint mt-8" data-i18n="dualAudio.obsUsageHint">安裝外掛並重開 OBS 後，在 OBS 來源按「＋」新增「聲嶼伴奏（OBS 直通）」即可接收伴奏，不需使用 VB-Cable。</p>
+                <p class="dual-audio-obs-hint mt-8" data-i18n="dualAudio.obsUsageHint">安裝外掛並重開 OBS 後，在 OBS 來源按「＋」新增「聲嶼伴奏（OBS 直通）」即可接收伴奏，不需使用 VB-Cable。</p>
               </div>
               <div class="field">
                 <label data-i18n="dualAudio.headphoneDevice">主播耳機裝置</label>

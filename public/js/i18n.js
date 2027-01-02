@@ -3280,6 +3280,7 @@
     'dualAudio.obsDirectOption': ['OBS 直通伴奏（推薦・無須虛擬線）', 'OBS Direct Music (Recommended · No Virtual Cable)', 'OBS ダイレクト伴奏（推奨・仮想ケーブル不要）', 'OBS 직통 반주 (권장 · 가상 케이블 불필요)', 'OBS 直通伴奏（推荐・无需虚拟线）'],
     'dualAudio.obsInstallPlugin': ['安裝／更新 OBS 伴奏外掛', 'Install / Update OBS Music Plugin', 'OBS 伴奏プラグインをインストール／更新', 'OBS 반주 플러그인 설치 / 업데이트', '安装／更新 OBS 伴奏插件'],
     'dualAudio.obsUpdatePlugin': ['更新 OBS 伴奏外掛', 'Update OBS Music Plugin', 'OBS 伴奏プラグインを更新', 'OBS 반주 플러그인 업데이트', '更新 OBS 伴奏插件'],
+    'dualAudio.obsRevealPlugin': ['開啟外掛安裝資料夾', 'Open plugin installer folder', 'プラグイン導入フォルダを開く', '플러그인 설치 폴더 열기', '打开插件安装文件夹'],
     'dualAudio.obsRefreshStatus': ['重新檢查連線', 'Recheck connection', '接続を再確認', '연결 다시 확인', '重新检查连接'],
     'dualAudio.obsUsageHint': ['安裝外掛並重開 OBS 後，在 OBS 來源按「＋」新增「聲嶼伴奏（OBS 直通）」即可接收伴奏，不需使用 VB-Cable。', 'After installing the plugin and restarting OBS, click "+" in OBS Sources and add "Elitesand Music (OBS Direct)" — no VB-Cable needed.', 'プラグインをインストールして OBS を再起動後、OBS のソースで「＋」から「Elitesand 伴奏（OBS ダイレクト）」を追加すると VB-Cable なしで受信できます。', '플러그인을 설치하고 OBS를 재시작한 뒤 OBS 소스에서 "+"를 눌러 "Elitesand 반주 (OBS 직통)"을 추가하면 VB-Cable 없이 수신됩니다.', '安装插件并重启 OBS 后，在 OBS 来源点“＋”新增“声屿伴奏（OBS 直通）”即可接收伴奏，无需使用 VB-Cable。'],
     'dualAudio.obsStatusNotInstalled': ['尚未安裝 OBS 伴奏外掛：請先關閉 OBS，再點下方按鈕一鍵安裝。', 'OBS music plugin is not installed yet: close OBS first, then click the button below to install.', 'OBS 伴奏プラグインが未インストールです。OBS を閉じてから下のボタンでインストールしてください。', 'OBS 반주 플러그인이 아직 설치되지 않았습니다. OBS를 먼저 닫은 뒤 아래 버튼을 눌러 설치하세요.', '尚未安装 OBS 伴奏插件：请先关闭 OBS，再点下方按钮一键安装。'],
