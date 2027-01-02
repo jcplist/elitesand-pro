@@ -131,4 +131,25 @@ contextBridge.exposeInMainWorld('ElitesandShell', Object.freeze({
   webgpuEngine: Object.freeze({
     setEnabled(enabled) { return ipcRenderer.invoke('elitesand:webgpu-engine-toggle', !!enabled); },
   }),
+  musicBridge: Object.freeze({
+    supported: typeof process !== 'undefined' && process.platform === 'win32' && process.isMainFrame,
+    info() { return ipcRenderer.invoke('elitesand:music-bridge', 'info'); },
+    installPlugin() {
+      if (!globalThis.navigator?.userActivation?.isActive) {
+        return Promise.resolve({ ok: false, error: { code: 'forbidden', message: '請直接點選安裝按鈕。' } });
+      }
+      return ipcRenderer.invoke('elitesand:music-bridge', 'install_plugin');
+    },
+    revealPlugin() { return ipcRenderer.invoke('elitesand:music-bridge', 'reveal_plugin'); },
+    open() { return ipcRenderer.invoke('elitesand:music-bridge', 'open'); },
+    close() { return ipcRenderer.invoke('elitesand:music-bridge', 'close'); },
+    status() { return ipcRenderer.invoke('elitesand:music-bridge', 'status'); },
+    sendPcm(pcm) { ipcRenderer.send('elitesand:music-bridge-pcm', pcm); },
+    onStatus(callback) {
+      if (typeof callback !== 'function') return () => {};
+      const listener = (_event, status) => callback(status);
+      ipcRenderer.on('elitesand:music-bridge-status', listener);
+      return () => ipcRenderer.removeListener('elitesand:music-bridge-status', listener);
+    },
+  }),
 }));

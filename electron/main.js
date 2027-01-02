@@ -74,6 +74,18 @@ if (updateLock?.active) {
     : path.resolve(__dirname, '..');
   let packagedResourceIntegrity = null;
 
+  // Turn off upstream update prompts, pending-update badges, and remote
+  // upgrade announcements completely unless explicitly opted back in via env.
+  if (process.env.ELITESAND_ENABLE_CLOUDFLARE_UPDATES !== '1') {
+    process.env.ELITESAND_ENABLE_CLOUDFLARE_UPDATES = '0';
+  }
+  if (process.env.ELITESAND_DISABLE_UPDATE_CHECK !== '0') {
+    process.env.ELITESAND_DISABLE_UPDATE_CHECK = '1';
+  }
+  if (process.env.ELITESAND_DISABLE_ANNOUNCEMENTS !== '0') {
+    process.env.ELITESAND_DISABLE_ANNOUNCEMENTS = '1';
+  }
+
   if (isPackaged) {
     // The utility-process server needs the physical installation root and the
     // Electron host PID for updater-v2. app.getAppPath() points inside app.asar,

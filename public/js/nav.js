@@ -657,6 +657,11 @@
       const warningEl = document.getElementById('dual-audio-device-warning');
       const streamSel = document.getElementById('dual-audio-stream-device');
       const headphoneSel = document.getElementById('dual-audio-headphone-device');
+      const obsPanel = document.getElementById('dual-audio-obs-panel');
+      const obsStatusEl = document.getElementById('dual-audio-obs-status');
+      const obsInstallBtn = document.getElementById('dual-audio-obs-install');
+      const obsRevealBtn = document.getElementById('dual-audio-obs-reveal');
+      const obsRefreshBtn = document.getElementById('dual-audio-obs-refresh');
       const toggle = document.getElementById('dual-audio-mode-toggle');
       const offsetSlider = document.getElementById('dual-audio-sync-offset');
       const offsetVal = document.getElementById('dual-audio-sync-offset-val');
@@ -664,6 +669,11 @@
       const headphoneVolumeVal = document.getElementById('dual-audio-headphone-volume-val');
       const streamVolumeSlider = document.getElementById('dual-audio-stream-volume');
       const streamVolumeVal = document.getElementById('dual-audio-stream-volume-val');
+      const OBS_DIRECT_ID = 'obs-bridge:music';
+      const musicBridgeApi = window.ElitesandShell?.musicBridge || null;
+      let obsBridgeAvailable = false;
+      let obsBridgeInfo = null;
+      let obsInstallFailed = false;
 
       // 還原上次選過的偏移／開關／音量狀態（裝置下拉選單的還原值要等 populateDevices() 建好
       // 選項後才套得上，見下面 fillSelect 的 savedId 參數）。
@@ -688,7 +698,7 @@
         return devices.filter((d) => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
       }
 
-      function fillSelect(sel, devices, savedId) {
+      function fillSelect(sel, devices, savedId, { includeObsDirect = false } = {}) {
         sel.replaceChildren();
         const entry = (value, label) => {
           const option = document.createElement('option');
@@ -697,8 +707,111 @@
           sel.appendChild(option);
         };
         entry('', window.I18n.t('dualAudio.selectPlaceholder'));
+        if (includeObsDirect && obsBridgeAvailable) {
+          entry(OBS_DIRECT_ID, window.I18n.t('dualAudio.obsDirectOption'));
+        }
         for (const device of devices) entry(device.deviceId, device.label || device.deviceId);
-        sel.value = devices.some((device) => device.deviceId === savedId) ? savedId : '';
+        const matchesSaved = (includeObsDirect && obsBridgeAvailable && savedId === OBS_DIRECT_ID)
+          || devices.some((device) => device.deviceId === savedId);
+        sel.value = matchesSaved ? savedId : '';
+      }
+
+      function renderObsPanel() {
+        if (!obsPanel) return;
+        const selectedId = streamSel.value || AppShared.getDualAudioState?.()?.streamDeviceId || '';
+        const show = obsBridgeAvailable && selectedId === OBS_DIRECT_ID;
+        obsPanel.hidden = !show;
+        if (!show) return;
+        const info = obsBridgeInfo || {};
+        const pluginState = info.pluginState || 'missing';
+        const st = info.status || {};
+        const needsInstall = pluginState === 'absent' || pluginState === 'different';
+        if (obsInstallBtn) {
+          obsInstallBtn.hidden = !needsInstall;
+          const btnKey = pluginState === 'different' ? 'dualAudio.obsUpdatePlugin' : 'dualAudio.obsInstallPlugin';
+          obsInstallBtn.dataset.i18n = btnKey;
+          obsInstallBtn.textContent = window.I18n ? window.I18n.t(btnKey) : btnKey;
+        }
+        if (obsRevealBtn) {
+          obsRevealBtn.hidden = pluginState !== 'unavailable' && !obsInstallFailed;
+        }
+        if (obsStatusEl) {
+          let text = '';
+          if (pluginState === 'absent') text = window.I18n.t('dualAudio.obsStatusNotInstalled');
+          else if (pluginState === 'different') text = window.I18n.t('dualAudio.obsStatusNeedsUpdate');
+          else if (pluginState === 'unavailable') text = window.I18n.t('dualAudio.obsStatusPermission');
+          else if (st.obsConnected) {
+            const rate = Math.round(Number(st.obsRate || st.sampleRate || 48000));
+            text = window.I18n.t('dualAudio.obsStatusConnected', { rate });
+          } else if (info.running || st.running) {
+            text = window.I18n.t('dualAudio.obsStatusWaitingObs');
+          } else {
+            text = window.I18n.t('dualAudio.obsStatusReady');
+          }
+          obsStatusEl.textContent = text;
+        }
+      }
+
+      async function refreshObsBridgeInfo() {
+        if (!musicBridgeApi?.info) {
+          obsBridgeAvailable = false;
+          obsBridgeInfo = null;
+          renderObsPanel();
+          return;
+        }
+        const res = await musicBridgeApi.info().catch(() => null);
+        if (res?.ok && res.result) {
+          obsBridgeInfo = res.result;
+          obsBridgeAvailable = Boolean(res.result.available);
+          if (res.result.pluginState === 'installed') obsInstallFailed = false;
+        } else {
+          obsBridgeInfo = null;
+          obsBridgeAvailable = false;
+        }
+        renderObsPanel();
+      }
+
+      if (musicBridgeApi?.onStatus) {
+        musicBridgeApi.onStatus((st) => {
+          if (!obsBridgeInfo) obsBridgeInfo = { available: obsBridgeAvailable, pluginState: 'installed' };
+          obsBridgeInfo = { ...obsBridgeInfo, running: Boolean(st?.running), status: st || {} };
+          renderObsPanel();
+        });
+      }
+      if (obsRefreshBtn) {
+        obsRefreshBtn.addEventListener('click', () => { void refreshObsBridgeInfo(); });
+      }
+      if (obsRevealBtn) {
+        obsRevealBtn.addEventListener('click', () => { void musicBridgeApi?.revealPlugin?.(); });
+      }
+      if (obsInstallBtn) {
+        obsInstallBtn.addEventListener('click', async () => {
+          if (!musicBridgeApi?.installPlugin) return;
+          obsInstallBtn.disabled = true;
+          try {
+            const res = await musicBridgeApi.installPlugin();
+            const state = res?.ok ? res.result?.pluginState : null;
+            if (state === 'installed') {
+              obsInstallFailed = false;
+              AppShared.showToast(window.I18n.t('dualAudio.obsInstallSuccess'), 'success');
+            } else if (state === 'obs_open') {
+              AppShared.showToast(window.I18n.t('dualAudio.obsInstallObsOpen'), 'warning');
+            } else if (state === 'unavailable') {
+              obsInstallFailed = true;
+              AppShared.showToast(window.I18n.t('dualAudio.obsInstallDenied'), 'warning');
+              void musicBridgeApi.revealPlugin?.();
+            } else {
+              obsInstallFailed = true;
+              AppShared.showToast(window.I18n.t('dualAudio.obsInstallFailed'), 'error');
+            }
+          } catch (_) {
+            obsInstallFailed = true;
+            AppShared.showToast(window.I18n.t('dualAudio.obsInstallFailed'), 'error');
+          } finally {
+            obsInstallBtn.disabled = false;
+            await refreshObsBridgeInfo();
+          }
+        });
       }
 
       let enoughOutputs = null;
@@ -711,7 +824,7 @@
       }
       function syncOutputToggle(enabled) {
         toggle.checked = enabled;
-        // 拔掉任一路時，仍顯示實際狀態並讓使用者關閉；只有開啟需要兩個裝置。
+        // 拔掉任一路時，仍顯示實際狀態並讓使用者關閉；只有開啟需要足夠裝置。
         toggle.disabled = enoughOutputs !== true && enabled !== true;
         syncClickTestBtn();
       }
@@ -735,15 +848,19 @@
             /* 使用者拒絕權限：裝置清單可能沒有 label，仍繼續嘗試列舉 */
             lastMicPromptError = (e && typeof e.name === 'string' && e.name.trim()) ? e.name.trim().slice(0, 64) : 'Error';
           }
-          const all = await navigator.mediaDevices.enumerateDevices();
+          const [all] = await Promise.all([
+            navigator.mediaDevices.enumerateDevices(),
+            refreshObsBridgeInfo(),
+          ]);
           if (!ownsRefreshUi()) return;
           const outputs = dedupedOutputDevices(all);
           AppShared.rememberAudioOutputLabels?.(outputs);
           const st = (typeof AppShared.getDualAudioState === 'function') ? AppShared.getDualAudioState() : {};
-          fillSelect(streamSel, outputs, st.streamDeviceId);
+          fillSelect(streamSel, outputs, st.streamDeviceId, { includeObsDirect: true });
           fillSelect(headphoneSel, outputs, st.headphoneDeviceId);
+          renderObsPanel();
           outputListConfirmed = true;
-          enoughOutputs = outputs.length >= 2;
+          enoughOutputs = obsBridgeAvailable ? outputs.length >= 1 : outputs.length >= 2;
           warningEl.hidden = enoughOutputs;
           [streamSel, headphoneSel].forEach((el) => { el.disabled = !enoughOutputs; });
           syncOutputToggle(st.enabled ?? toggle.checked);
@@ -762,6 +879,7 @@
         }
       }
       refreshBtn.addEventListener('click', () => populateDevices());
+      if (musicBridgeApi?.info) void refreshObsBridgeInfo();
       // 麥克風權限是同源永久記住的（Chrome 同意過後不會再跳提示）；已經同意過的話，
       // 開頁面就安靜列一次裝置，開關/下拉選單才不會每次重整頁面都要先手動按一次才能用。
       // 沒有 Permissions API 或還沒同意過就跳過，維持原本「使用者主動觸發」行為，
@@ -780,6 +898,10 @@
             streamSel.value = saved.streamDeviceId;
             headphoneSel.value = saved.headphoneDeviceId;
           }
+        }
+        if (typeof renderObsPanel === 'function') renderObsPanel();
+        if (change.streamDeviceId === 'obs-bridge:music' && typeof refreshObsBridgeInfo === 'function') {
+          void refreshObsBridgeInfo();
         }
       }
       // 沒列舉到的另一路會暫時顯示空白，不能因此清掉記住的裝置。
@@ -800,6 +922,7 @@
         }
         if (typeof AppShared.setDualAudioMode === 'function') await AppShared.setDualAudioMode(toggle.checked);
         syncOutputToggle(AppShared.getDualAudioState?.()?.enabled ?? toggle.checked);
+        if (typeof refreshObsBridgeInfo === 'function') void refreshObsBridgeInfo();
       });
 
       offsetSlider.addEventListener('input', async () => {
@@ -857,8 +980,9 @@
               } else {
                 const selected = AppShared.getDualAudioState?.() || {};
                 const physical = (id) => Boolean(id && id !== 'default' && id !== 'communications');
-                const hasTwo = physical(selected.headphoneDeviceId) && physical(selected.streamDeviceId)
-                  && selected.headphoneDeviceId !== selected.streamDeviceId;
+                const hasTwo = physical(selected.headphoneDeviceId)
+                  && (selected.streamDeviceId === 'obs-bridge:music'
+                    || (physical(selected.streamDeviceId) && selected.headphoneDeviceId !== selected.streamDeviceId));
                 const key = hasTwo ? 'dualAudio.clickTestWaitForOutputs' : 'dualAudio.clickTestChooseOutputs';
                 const message = window.I18n.t(key);
                 // Keep the reason visible beside the button and announce it without moving focus.

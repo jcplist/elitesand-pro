@@ -36,8 +36,9 @@ let _inFlight = null;    // 避免同時觸發多個請求
 async function checkForUpdate({ force = false } = {}) {
   const currentVersion = APP_VERSION;
 
-  // 未設定 repo：直接回傳停用狀態，零網路請求
-  if (!config.updateCheckRepo || typeof config.updateCheckRepo !== 'string' || !config.updateCheckRepo.includes('/')) {
+  // 明確停用或未設定 repo：直接回傳停用狀態，零網路請求
+  if (process.env.ELITESAND_DISABLE_UPDATE_CHECK === '1'
+    || !config.updateCheckRepo || typeof config.updateCheckRepo !== 'string' || !config.updateCheckRepo.includes('/')) {
     return {
       enabled: false,
       hasUpdate: false,

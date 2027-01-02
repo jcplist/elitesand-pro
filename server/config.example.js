@@ -32,16 +32,14 @@ module.exports = {
   // 格式："GitHub帳號/儲存庫名稱"。預設追蹤 Elitesand Pro 官方公開 repo。
   // 留空字串（''）則完全停用更新檢查，不會發出任何網路請求。
   // 設定步驟詳見 README 的「GitHub 更新通知」章節。
-  updateCheckRepo: 'z22115554/elitesand-pro',
+  updateCheckRepo: '',
 
   // 多久檢查一次（毫秒）。預設 6 小時，避免頻繁打 GitHub API
   updateCheckIntervalMs: 6 * 60 * 60 * 1000,
 
-  // 官方公告來源（HTTPS JSON）。預設讀取官方 repo 的 announcement.json，
-  // 約每 30 分鐘檢查一次重要公告（安全性、強制升級等）。
-  // 留空字串（''）則完全停用公告檢查，不會發出任何網路請求。
+  // 官方公告來源（HTTPS JSON）。預設留空字串（''）停用公告檢查，不會發出任何網路請求。
   // 上面兩項自動連線的資料範圍與揭露見 EULA 第七條第 5 項。
-  announcementUrl: 'https://raw.githubusercontent.com/z22115554/elitesand-pro/main/announcement.json',
+  announcementUrl: '',
   announcementCheckIntervalMs: 30 * 60 * 1000,
 
   // BetterLyrics(boidu) API key（選填）
