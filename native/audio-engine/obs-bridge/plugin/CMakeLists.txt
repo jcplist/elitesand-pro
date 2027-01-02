@@ -47,3 +47,31 @@ if(UNIX AND NOT APPLE)
 endif()
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
+
+# Companion pure-C-ABI OBS plugin for Dual Audio direct music streaming (no Qt6 / frontend-api required).
+set(ES_MUSIC_PLUGIN_NAME "elitesand-music-bridge")
+set(ES_MUSIC_SUPPORT_C "${CMAKE_CURRENT_BINARY_DIR}/music-plugin-support.c")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/plugin-support.c.in" _es_support_in)
+string(REPLACE "@CMAKE_PROJECT_NAME@" "${ES_MUSIC_PLUGIN_NAME}" _es_support_in "${_es_support_in}")
+string(REPLACE "@CMAKE_PROJECT_VERSION@" "${CMAKE_PROJECT_VERSION}" _es_support_in "${_es_support_in}")
+file(GENERATE OUTPUT "${ES_MUSIC_SUPPORT_C}" CONTENT "${_es_support_in}")
+
+add_library(${ES_MUSIC_PLUGIN_NAME} MODULE
+  "${ES_MUSIC_SUPPORT_C}"
+  src/music-plugin-main.cpp
+  src/music-bridge-source.cpp
+  ${ES_BRIDGE_DIR}/transport/bridge_transport.cpp
+  ${ES_BRIDGE_DIR}/transport/shm_region_posix.cpp
+  ${ES_BRIDGE_DIR}/transport/shm_region_win32.cpp
+  ${ES_BRIDGE_DIR}/core/music_stream_reader.cpp
+)
+target_include_directories(${ES_MUSIC_PLUGIN_NAME} PRIVATE "${ES_BRIDGE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_features(${ES_MUSIC_PLUGIN_NAME} PRIVATE cxx_std_17)
+target_link_libraries(${ES_MUSIC_PLUGIN_NAME} PRIVATE OBS::libobs)
+if(UNIX AND NOT APPLE)
+  target_link_libraries(${ES_MUSIC_PLUGIN_NAME} PRIVATE rt)
+endif()
+if(WIN32)
+  target_compile_definitions(${ES_MUSIC_PLUGIN_NAME} PRIVATE NOMINMAX)
+endif()
+set_target_properties(${ES_MUSIC_PLUGIN_NAME} PROPERTIES PREFIX "" OUTPUT_NAME "${ES_MUSIC_PLUGIN_NAME}")

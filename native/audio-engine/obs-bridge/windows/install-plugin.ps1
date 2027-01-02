@@ -7,14 +7,18 @@ param([string]$PortableObs = '')
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Name = 'elitesand-vocal-bridge'
-$Src = Join-Path $Here "obs-plugin\$Name"
+$PrimaryName = 'elitesand-vocal-bridge'
+$PluginNames = @($PrimaryName)
+if (Test-Path -LiteralPath (Join-Path $Here 'obs-plugin\elitesand-music-bridge\bin\64bit\elitesand-music-bridge.dll')) {
+    $PluginNames += 'elitesand-music-bridge'
+}
+$PrimarySrc = Join-Path $Here "obs-plugin\$PrimaryName"
 # Exit 2 and 3 also let the desktop guide distinguish a running OBS from a denied write.
 function Fail($m, $code = 1) { Write-Host ''; Write-Host "【失敗】$m"; exit $code }
 
 # 可攜版或使用者資料夾可能包含中括號；所有實體路徑都必須按原字串處理。
-if (-not (Test-Path -LiteralPath (Join-Path $Src "bin\64bit\$Name.dll"))) {
-    Fail "找不到要安裝的外掛（$Src\bin\64bit\$Name.dll）。請先執行 build-windows.cmd，再從 out 資料夾執行這個檔案。"
+if (-not (Test-Path -LiteralPath (Join-Path $PrimarySrc "bin\64bit\$PrimaryName.dll"))) {
+    Fail "找不到要安裝的外掛（$PrimarySrc\bin\64bit\$PrimaryName.dll）。請先執行 build-windows.cmd，再從 out 資料夾執行這個檔案。"
 }
 if (Get-Process -Name obs64 -ErrorAction SilentlyContinue) {
     Fail 'OBS 正在執行。請先完全關閉 OBS（包含系統匣圖示），再執行一次。' 2
@@ -49,50 +53,60 @@ if (Test-Path -LiteralPath $obsExe) {
     Write-Host '可攜版 OBS 請改用：powershell -NoProfile -ExecutionPolicy Bypass -File install-plugin.ps1 -PortableObs <OBS 資料夾>'
     Write-Host 'Steam 版 OBS 的位置不同，這個腳本沒有驗證過。'
 }
-if ($PortableObs) {
-    if (-not (Test-Path -LiteralPath (Join-Path $PortableObs 'bin\64bit\obs64.exe'))) { Fail "這不是 OBS 資料夾（裡面要有 bin\64bit\obs64.exe）：$PortableObs" }
-    $binDst = Join-Path $PortableObs 'obs-plugins\64bit'
-    $dataDst = Join-Path $PortableObs "data\obs-plugins\$Name"
-    $root = $dataDst
-} else {
-    $root = Join-Path $env:ProgramData "obs-studio\plugins\$Name"
-    $binDst = Join-Path $root 'bin\64bit'
-    $dataDst = Join-Path $root 'data'
+if ($PortableObs -and -not (Test-Path -LiteralPath (Join-Path $PortableObs 'bin\64bit\obs64.exe'))) {
+    Fail "這不是 OBS 資料夾（裡面要有 bin\64bit\obs64.exe）：$PortableObs"
 }
-Write-Host "安裝到：$root"
-try {
-    New-Item -ItemType Directory -Force -Path $binDst, $dataDst | Out-Null
-    $probe = Join-Path $binDst ([IO.Path]::GetRandomFileName())
-    [IO.File]::Open($probe, [IO.FileMode]::CreateNew).Dispose()
-    Remove-Item -LiteralPath $probe
-} catch {
-    Fail "無法寫入 $binDst（$($_.Exception.Message)）。這台電腦的 ProgramData 權限被收緊了：請改用「以系統管理員身分執行」，或用 -PortableObs 安裝到可攜版 OBS。" 3
+
+foreach ($Name in $PluginNames) {
+    $Src = Join-Path $Here "obs-plugin\$Name"
+    if ($PortableObs) {
+        $binDst = Join-Path $PortableObs 'obs-plugins\64bit'
+        $dataDst = Join-Path $PortableObs "data\obs-plugins\$Name"
+        $root = $dataDst
+    } else {
+        $root = Join-Path $env:ProgramData "obs-studio\plugins\$Name"
+        $binDst = Join-Path $root 'bin\64bit'
+        $dataDst = Join-Path $root 'data'
+    }
+    Write-Host "安裝 $Name 到：$root"
+    try {
+        New-Item -ItemType Directory -Force -Path $binDst, $dataDst | Out-Null
+        $probe = Join-Path $binDst ([IO.Path]::GetRandomFileName())
+        [IO.File]::Open($probe, [IO.FileMode]::CreateNew).Dispose()
+        Remove-Item -LiteralPath $probe
+    } catch {
+        Fail "無法寫入 $binDst（$($_.Exception.Message)）。這台電腦的 ProgramData 權限被收緊了：請改用「以系統管理員身分執行」，或用 -PortableObs 安裝到可攜版 OBS。" 3
+    }
+    $manifest = Join-Path $dataDst 'install-manifest.txt'
+    try {
+        if (Test-Path -LiteralPath (Join-Path $binDst "$Name.dll")) {
+            $bak = "$root.bak-$(Get-Date -Format yyyyMMdd-HHmmss)"
+            Write-Host "已有舊版本，先備份到：$bak"
+            New-Item -ItemType Directory -Force -Path $bak | Out-Null
+            Get-ChildItem -LiteralPath $binDst -File -Filter "$Name.*" | Copy-Item -Destination $bak -Force
+            if (Test-Path -LiteralPath $dataDst) { Copy-Item -Recurse -Force -LiteralPath $dataDst -Destination (Join-Path $bak 'data') }
+        }
+        $files = @()
+        foreach ($f in Get-ChildItem -LiteralPath (Join-Path $Src 'bin\64bit') -File) {
+            Copy-Item -LiteralPath $f.FullName -Destination $binDst -Force
+            $files += (Join-Path $binDst $f.Name)
+        }
+        foreach ($f in Get-ChildItem -LiteralPath (Join-Path $Src 'data') -Recurse -File) {
+            $rel = $f.FullName.Substring((Join-Path $Src 'data').Length + 1)
+            $dst = Join-Path $dataDst $rel
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
+            Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
+            $files += $dst
+        }
+        $lines = @("# 聲嶼 OBS 橋接外掛安裝清單 ($Name) $(Get-Date)") + ($files | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLower())  $_" })
+        $lines + "manifest  $manifest" | Set-Content -LiteralPath $manifest -Encoding UTF8
+    } catch [System.UnauthorizedAccessException] {
+        Fail "無法寫入 $root（$($_.Exception.Message)）。這台電腦的 ProgramData 權限被收緊了：請改用「以系統管理員身分執行」，或用 -PortableObs 安裝到可攜版 OBS。" 3
+    }
 }
-$manifest = Join-Path $dataDst 'install-manifest.txt'
-if (Test-Path -LiteralPath (Join-Path $binDst "$Name.dll")) {
-    $bak = "$root.bak-$(Get-Date -Format yyyyMMdd-HHmmss)"
-    Write-Host "已有舊版本，先備份到：$bak"
-    New-Item -ItemType Directory -Force -Path $bak | Out-Null
-    Get-ChildItem -LiteralPath $binDst -File -Filter "$Name.*" | Copy-Item -Destination $bak
-    if (Test-Path -LiteralPath $dataDst) { Copy-Item -Recurse -LiteralPath $dataDst -Destination (Join-Path $bak 'data') }
-}
-$files = @()
-foreach ($f in Get-ChildItem -LiteralPath (Join-Path $Src 'bin\64bit') -File) {
-    Copy-Item -LiteralPath $f.FullName -Destination $binDst -Force
-    $files += (Join-Path $binDst $f.Name)
-}
-foreach ($f in Get-ChildItem -LiteralPath (Join-Path $Src 'data') -Recurse -File) {
-    $rel = $f.FullName.Substring((Join-Path $Src 'data').Length + 1)
-    $dst = Join-Path $dataDst $rel
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
-    Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
-    $files += $dst
-}
-$lines = @("# 聲嶼人聲橋接外掛安裝清單 $(Get-Date)") + ($files | ForEach-Object {
-    "$((Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLower())  $_" })
-$lines + "manifest  $manifest" | Set-Content -LiteralPath $manifest -Encoding UTF8
 Write-Host ''
 Write-Host '完成。打開 OBS 後：'
-Write-Host '  1. 說明 → 記錄檔 → 檢視目前的記錄檔，搜尋 elitesand-vocal-bridge，應看到 "plugin loaded"。'
-Write-Host '  2. 來源清單按「＋」，應看到「聲嶼人聲（處理後，含自動備援）」。'
-Write-Host '移除：執行 uninstall-plugin.cmd（移除前請先在 OBS 刪除「聲嶼人聲」來源）。'
+Write-Host '  1. 說明 → 記錄檔 → 檢視目前的記錄檔，搜尋 elitesand-vocal-bridge / elitesand-music-bridge，應看到 "plugin loaded"。'
+Write-Host '  2. 來源清單按「＋」，應看到「聲嶼人聲（處理後，含自動備援）」與「聲嶼伴奏（OBS 直通）」。'
+Write-Host '移除：執行 uninstall-plugin.cmd（移除前請先在 OBS 刪除「聲嶼人聲」與「聲嶼伴奏」來源）。'

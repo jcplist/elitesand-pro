@@ -206,7 +206,7 @@ const STEPS = [
   ['--test', 'tests/security-dependencies.test.js'],
   ['--test', 'tests/i18n-coverage-audit.test.js'],
   ['--test', 'tests/lan-info-first-use.test.js'],
-  ['--test', 'tests/donation-show.test.js', 'tests/nekolive-service.test.js', 'tests/dual-audio-output.test.js'],
+  ['--test', 'tests/donation-show.test.js', 'tests/nekolive-service.test.js', 'tests/dual-audio-output.test.js', 'tests/music-bridge-dual-audio.test.js'],
   ['--test', 'tests/overlay-raid-toggle-offline.test.js'],
   ['--test', 'tests/audit-51-all.test.js'],
   ['--test', 'tests/audio-m1-live-lock.test.js', 'tests/audio-m1-update.test.js', 'tests/audio-m1-output.test.js', 'tests/audio-m1-renderer-recovery.test.js'],

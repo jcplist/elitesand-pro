@@ -686,6 +686,19 @@ function createElectronShell({
     platform: processObject.platform,
     channel: app.isPackaged ? 'main' : processObject.env.ELITESAND_VOCAL_CHANNEL || 'main',
   });
+  const { createMusicBridgeHost, registerMusicBridgeIpc } = require('./music-bridge-ipc');
+  const musicBridgeHost = createMusicBridgeHost({
+    shellRoot,
+    resourcesPath: app.isPackaged ? processObject.resourcesPath || process.resourcesPath : undefined,
+    packagedResourceIntegrity,
+    platform: processObject.platform,
+    channel: app.isPackaged ? 'music' : processObject.env.ELITESAND_MUSIC_BRIDGE_CHANNEL || 'music',
+    onStatus(status) {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('elitesand:music-bridge-status', status);
+      }
+    },
+  });
   let serverReady = false;
   // Where AI components live for this app start. Resolved (with the
   // asynchronous folder check) once per start and cached: a server
@@ -1582,6 +1595,10 @@ function createElectronShell({
         ipcMain, window, port, host: vocalHost,
         canAccess: () => !isQuitting && mainWindow === window,
       });
+      registerMusicBridgeIpc({
+        ipcMain, window, port, host: musicBridgeHost,
+        canAccess: () => !isQuitting && mainWindow === window,
+      });
       // 預覽底圖「擷取視窗」：只給主面板用（見 window-capture.js）
       const isPanelFrame = (frame) => !!frame && frame === window.webContents.mainFrame && isTrustedLocalUrl(frame.url, port);
       require('./window-capture').registerWindowCapture({
@@ -2238,6 +2255,7 @@ function createElectronShell({
     if (!sessionEnding) {
       sessionEnding = true;
       if (vocalHost.active()) void vocalHost.close();
+      if (musicBridgeHost.active()) void musicBridgeHost.close();
       stopPowerSaveBlocker();
       globalHotkeys?.stop();
       if (ownsServer && serverProcess?.pid) {
@@ -2256,6 +2274,7 @@ function createElectronShell({
   async function shutdown() {
     if (liveStage?.state().active) await liveStage.close().catch(logShutdownStepError('Live Stage'));
     if (vocalHost.active()) await vocalHost.close().catch(logShutdownStepError('人聲引擎'));
+    if (musicBridgeHost.active()) await musicBridgeHost.close().catch(logShutdownStepError('伴奏橋接'));
     await stopSpoutDisplayOutput().catch(logShutdownStepError('Spout 輸出'));
     await stopWebgpuEngineWindow().catch(logShutdownStepError('WebGPU 引擎視窗'));
     closeStartupUpdateProgressWindow();
@@ -2340,7 +2359,7 @@ function createElectronShell({
       // 卡住。這對「重用既有 server（ownsServer=false）」尤其關鍵：那條路徑本來不會
       // 設 isQuitting，於是系統匣「結束」與確認關閉都會被關窗攔截而永遠關不掉。
       isQuitting = true;
-      const needsAsyncCleanup = liveStage?.state().active || vocalHost.active() || !!spoutDisplayOutput || !!spoutBackOutput || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
+      const needsAsyncCleanup = liveStage?.state().active || vocalHost.active() || musicBridgeHost.active() || !!spoutDisplayOutput || !!spoutBackOutput || !!webgpuEngineWindow || (ownsServer && !!serverProcess?.pid);
       if (!needsAsyncCleanup) return;
       quitCleanupInFlight = true;
       event.preventDefault();
@@ -2349,6 +2368,7 @@ function createElectronShell({
       Promise.resolve()
         .then(() => liveStage?.state().active ? liveStage.close() : undefined).catch(logShutdownStepError('Live Stage'))
         .then(() => vocalHost.active() ? vocalHost.close() : undefined).catch(logShutdownStepError('人聲引擎'))
+        .then(() => musicBridgeHost.active() ? musicBridgeHost.close() : undefined).catch(logShutdownStepError('伴奏橋接'))
         .then(stopSpoutDisplayOutput).catch(logShutdownStepError('Spout 輸出'))
         .then(stopWebgpuEngineWindow).catch(logShutdownStepError('WebGPU 引擎視窗'))
         .then(shutdownOwnedServer).catch(logShutdownStepError('伺服器'))

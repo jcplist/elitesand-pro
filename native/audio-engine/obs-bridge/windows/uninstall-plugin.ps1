@@ -218,26 +218,40 @@ if ($RestoreTracksOnly) {
 }
 
 if (-not $Yes) {
-    $ans = Read-Host '確定要移除 OBS 外掛「聲嶼人聲」嗎？（輸入 y 繼續）'
+    $ans = Read-Host '確定要移除聲嶼 OBS 橋接外掛（聲嶼人聲與聲嶼伴奏）嗎？（輸入 y 繼續）'
     if ($ans -ne 'y') { Write-Host '已取消，沒有移除任何檔案。'; exit 0 }
 }
-$manifest = Join-Path $dataDst 'install-manifest.txt'
-if (-not (Test-Path -LiteralPath $manifest)) { Fail "找不到安裝清單：$manifest（可能沒有用 install-plugin 安裝，或已經移除）。" }
 $removed = 0
-foreach ($line in Get-Content -LiteralPath $manifest -Encoding UTF8) {
-    if ($line.StartsWith('#')) { continue }
-    $path = ($line -split '  ', 2)[1]
-    if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) { Remove-Item -LiteralPath $path -Force; $removed++ }
-}
-# 僅清理安裝程式建立、如今已空的目錄。可攜版 OBS 的執行檔目錄由其他外掛共用。
-$dirs = @((Join-Path $dataDst 'locale'), $dataDst)
-if (-not $PortableObs) { $dirs += @((Join-Path $root 'bin\64bit'), (Join-Path $root 'bin'), $root) }
-foreach ($d in $dirs) {
-    if ((Test-Path -LiteralPath $d -PathType Container) -and -not (Get-ChildItem -LiteralPath $d -Force)) {
-        Remove-Item -LiteralPath $d -Force
+$foundAnyManifest = $false
+foreach ($pluginName in @('elitesand-vocal-bridge', 'elitesand-music-bridge')) {
+    if ($PortableObs) {
+        $pDataDst = Join-Path $PortableObs "data\obs-plugins\$pluginName"
+        $pRoot = $pDataDst
+    } else {
+        $pRoot = Join-Path $env:ProgramData "obs-studio\plugins\$pluginName"
+        $pDataDst = Join-Path $pRoot 'data'
+    }
+    $manifest = Join-Path $pDataDst 'install-manifest.txt'
+    if (-not (Test-Path -LiteralPath $manifest)) { continue }
+    $foundAnyManifest = $true
+    foreach ($line in Get-Content -LiteralPath $manifest -Encoding UTF8) {
+        if ($line.StartsWith('#')) { continue }
+        $path = ($line -split '  ', 2)[1]
+        if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) { Remove-Item -LiteralPath $path -Force; $removed++ }
+    }
+    # 僅清理安裝程式建立、如今已空的目錄。可攜版 OBS 的執行檔目錄由其他外掛共用。
+    $dirs = @((Join-Path $pDataDst 'locale'), $pDataDst)
+    if (-not $PortableObs) { $dirs += @((Join-Path $pRoot 'bin\64bit'), (Join-Path $pRoot 'bin'), $pRoot) }
+    foreach ($d in $dirs) {
+        if ((Test-Path -LiteralPath $d -PathType Container) -and -not (Get-ChildItem -LiteralPath $d -Force)) {
+            Remove-Item -LiteralPath $d -Force
+        }
     }
 }
+if (-not $foundAnyManifest) {
+    Fail "找不到安裝清單（可能沒有用 install-plugin 安裝，或已經移除）。"
+}
 Write-Host "已移除 $removed 個檔案。"
-Write-Host '場景裡的「聲嶼人聲」來源會顯示為無法使用的來源，可以在 OBS 裡直接刪除它。'
+Write-Host '場景裡的「聲嶼人聲」與「聲嶼伴奏」來源會顯示為無法使用的來源，可以在 OBS 裡直接刪除它們。'
 if ($leftStandby) { exit 2 }
 exit 0
