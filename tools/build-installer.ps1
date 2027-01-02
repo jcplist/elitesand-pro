@@ -1,4 +1,4 @@
-﻿param(
+param(
   [string]$OutputRoot = "",
   [switch]$Release,
   [switch]$SkipTests
@@ -330,7 +330,14 @@ try {
       "obs-plugin\elitesand-vocal-bridge\data\locale\ja-JP.ini",
       "obs-plugin\elitesand-vocal-bridge\data\locale\ko-KR.ini",
       "obs-plugin\elitesand-vocal-bridge\data\locale\zh-CN.ini",
-      "obs-plugin\elitesand-vocal-bridge\LICENSE.txt"
+      "obs-plugin\elitesand-vocal-bridge\LICENSE.txt",
+      "obs-plugin\elitesand-music-bridge\bin\64bit\elitesand-music-bridge.dll",
+      "obs-plugin\elitesand-music-bridge\data\locale\zh-TW.ini",
+      "obs-plugin\elitesand-music-bridge\data\locale\en-US.ini",
+      "obs-plugin\elitesand-music-bridge\data\locale\ja-JP.ini",
+      "obs-plugin\elitesand-music-bridge\data\locale\ko-KR.ini",
+      "obs-plugin\elitesand-music-bridge\data\locale\zh-CN.ini",
+      "obs-plugin\elitesand-music-bridge\LICENSE.txt"
     )
     if (Test-Path -LiteralPath (Join-Path $BridgeOut $BridgeFiles[4]) -PathType Leaf) {
       foreach ($Relative in $BridgeFiles) {

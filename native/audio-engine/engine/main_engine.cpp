@@ -18,6 +18,7 @@
 #include "device.h"
 #include "device_sim.h"
 #include "engine_output/bridge_backend.h"
+#include "engine_output/music_bridge_runner.h"
 #include "lab_settings.h"
 #include "protocol.h"
 #include "session.h"
@@ -121,11 +122,155 @@ void usage() {
                "                    'none' = do not load or save). Loading never starts or unmutes the engine.\n"
                "  --output device|obs-bridge   (default: device) obs-bridge = send the processed vocal to the OBS plugin\n"
                "               through shared memory instead of a playback device\n"
-               "  --bridge-channel NAME (default: main)   --bridge-rate N (default: 48000)\n"
+               "  --music-bridge   standalone mic-less mode: stream 48 kHz Web Audio PCM straight to OBS shared memory\n"
+               "  --bridge-channel NAME (default: main; music for --music-bridge)   --bridge-rate N (default: 48000)\n"
                "  --bridge-stereo   send two processed channels (default: mono)\n"
                "  --version\n"
                "Control: one JSON object per line on stdin; responses/events on stdout. See engine/manual/PROTOCOL.txt.\n",
                kEngineVersion, kProtocolVersion);
+}
+
+int runMusicBridgeMode(const std::string& channel, std::uint32_t sampleRate) {
+  es::bridge::MusicBridgeConfig cfg;
+  cfg.channel = channel;
+  cfg.sampleRate = sampleRate;
+  es::bridge::MusicBridgeRunner runner(cfg);
+  std::string err;
+  if (!runner.start(err)) {
+    logLine("music-bridge init failed: " + err);
+    Json ev = Json::makeObject();
+    ev.set("v", kProtocolVersion);
+    ev.set("type", "event");
+    ev.set("event", "fatal");
+    ev.set("reason", err == "writer_busy" ? "bridge_busy" : "music_bridge_init_failed");
+    ev.set("message", err);
+    const std::string s = ev.dump();
+    std::fwrite(s.data(), 1, s.size(), stdout);
+    std::fputc('\n', stdout);
+    std::fflush(stdout);
+    return 3;
+  }
+
+  std::atomic<bool> stdoutBroken{false};
+  auto emit = [&](const std::string& line) {
+    if (stdoutBroken.load()) return;
+    if (std::fwrite(line.data(), 1, line.size(), stdout) != line.size() || std::fputc('\n', stdout) == EOF ||
+        std::fflush(stdout) != 0)
+      stdoutBroken.store(true);
+  };
+  auto sendReply = [&](const Json* id, bool ok, Json result, const char* code = nullptr, const char* message = nullptr) {
+    Json r = Json::makeObject();
+    r.set("v", kProtocolVersion);
+    r.set("type", "res");
+    if (id) r.set("id", *id);
+    r.set("ok", ok);
+    if (ok) {
+      r.set("result", std::move(result));
+    } else {
+      Json e = Json::makeObject();
+      e.set("code", code ? code : "error");
+      e.set("message", message ? message : "request failed");
+      r.set("error", std::move(e));
+    }
+    emit(r.dump());
+  };
+
+  {
+    Json hello = Json::makeObject();
+    hello.set("v", kProtocolVersion);
+    hello.set("type", "event");
+    hello.set("event", "hello");
+    hello.set("engineVersion", kEngineVersion);
+    hello.set("protocolVersion", kProtocolVersion);
+    hello.set("mode", "music-bridge");
+    hello.set("channel", runner.channel());
+    hello.set("sampleRate", static_cast<double>(runner.sampleRate()));
+    emit(hello.dump());
+  }
+  logLine("started music-bridge; channel=" + runner.channel() + " rate=" + std::to_string(runner.sampleRate()));
+
+  LineQueue q;
+  std::thread reader(readerMain, &q);
+  reader.detach();
+
+  bool shutdownRequested = false;
+  bool lastObsConnected = runner.obsConnected();
+  std::uint32_t lastRate = runner.sampleRate();
+
+  while (true) {
+    std::deque<std::string> batch;
+    int oversized = 0;
+    bool eof = false;
+    {
+      std::unique_lock<std::mutex> lk(q.m);
+      q.cv.wait_for(lk, std::chrono::milliseconds(10), [&] { return !q.lines.empty() || q.eof || q.oversized; });
+      batch.swap(q.lines);
+      oversized = q.oversized;
+      q.oversized = 0;
+      eof = q.eof;
+    }
+    for (int i = 0; i < oversized; ++i) {
+      sendReply(nullptr, false, Json::makeObject(), "line_too_long", "command exceeds line size limit");
+    }
+    for (const auto& line : batch) {
+      Json msg;
+      std::string perr;
+      if (!parseJson(line, msg, perr) || !msg.isObject()) {
+        sendReply(nullptr, false, Json::makeObject(), "bad_json", perr.c_str());
+        continue;
+      }
+      const Json* id = msg.get("id");
+      const Json* cmd = msg.get("cmd");
+      if (!cmd || !cmd->isString()) {
+        if (id) sendReply(id, false, Json::makeObject(), "bad_request", "missing cmd");
+        continue;
+      }
+      const std::string& c = cmd->asString();
+      if (c == "music_pcm") {
+        const Json* pcm = msg.get("pcm");
+        const bool ok = pcm && pcm->isString() && runner.feedBase64(pcm->asString());
+        if (id) {
+          if (ok) sendReply(id, true, Json::makeObject());
+          else sendReply(id, false, Json::makeObject(), "music_error", "invalid music pcm packet");
+        }
+      } else if (c == "ping") {
+        sendReply(id, true, Json::makeObject());
+      } else if (c == "music_status") {
+        Json res = Json::makeObject();
+        runner.fillStatus(res);
+        sendReply(id, true, std::move(res));
+      } else if (c == "shutdown") {
+        shutdownRequested = true;
+        sendReply(id, true, Json::makeObject());
+      } else {
+        sendReply(id, false, Json::makeObject(), "unknown_command", "unsupported command in music-bridge mode");
+      }
+    }
+
+    runner.tick();
+    const bool obsNow = runner.obsConnected();
+    const std::uint32_t rateNow = runner.sampleRate();
+    if (obsNow != lastObsConnected || rateNow != lastRate) {
+      lastObsConnected = obsNow;
+      lastRate = rateNow;
+      Json ev = Json::makeObject();
+      ev.set("v", kProtocolVersion);
+      ev.set("type", "event");
+      ev.set("event", "music_status");
+      Json st = Json::makeObject();
+      runner.fillStatus(st);
+      ev.set("status", std::move(st));
+      emit(ev.dump());
+    }
+
+    if (stdoutBroken.load() || (eof && batch.empty()) || shutdownRequested) break;
+  }
+
+  logLine(shutdownRequested ? "music-bridge shutdown requested" : "music-bridge control channel closed; exiting");
+  runner.stop(true);
+  std::fflush(stdout);
+  std::fflush(stderr);
+  std::_Exit(0);
 }
 
 }  // namespace
@@ -145,6 +290,8 @@ int main(int argc, char** argv) {
   double monRate = 0, monPpm = 0;
   std::uint32_t monPeriod = 0, monInPeriod = 0;
   std::string outputMode = "device";
+  bool musicBridgeMode = false;
+  bool bridgeChannelSet = false;
   es::bridge::BridgeOutputConfig bridgeCfg;
 #if defined(ES_SINGALONG_PROBE) && ES_SINGALONG_PROBE
   int exclusiveTest=0;
@@ -176,7 +323,11 @@ int main(int argc, char** argv) {
     else if (a == "--exclusive-test-sim") exclusiveTest=2;
 #endif
     else if (a == "--output") outputMode = next();
-    else if (a == "--bridge-channel") bridgeCfg.channel = next();
+    else if (a == "--music-bridge") musicBridgeMode = true;
+    else if (a == "--bridge-channel") {
+      bridgeCfg.channel = next();
+      bridgeChannelSet = true;
+    }
     else if (a == "--bridge-stereo") bridgeCfg.channels = 2;
     else if (a == "--bridge-rate") bridgeCfg.sampleRate = static_cast<std::uint32_t>(std::atoi(next()));
     else if (a == "--sim-mon-rate") monRate = std::atof(next());
@@ -199,6 +350,15 @@ int main(int argc, char** argv) {
       usage();
       return 2;
     }
+  }
+  if (musicBridgeMode) {
+    if (!bridgeChannelSet) bridgeCfg.channel = "music";
+    if (!es::bridge::validChannelName(bridgeCfg.channel.c_str()) || bridgeCfg.sampleRate < 8000 ||
+        bridgeCfg.sampleRate > 192000) {
+      usage();
+      return 2;
+    }
+    return runMusicBridgeMode(bridgeCfg.channel, bridgeCfg.sampleRate);
   }
   if ((outputMode != "device" && outputMode != "obs-bridge") || !es::bridge::validChannelName(bridgeCfg.channel.c_str())) {
     usage();

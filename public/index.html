@@ -3450,12 +3450,20 @@
           <details class="card card-collapse" id="dual-audio-card" open>
             <summary class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 15v-6a8 8 0 0 1 16 0v6"/><path d="M4 15a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H4z"/><path d="M20 15a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z"/></svg><span data-i18n="dualAudio.title">雙路音訊路由（實驗性）</span></summary>
             <div class="card-collapse-body">
-              <p class="sub section-intro"><span data-i18n="dualAudio.introMain">把播放的聲音分別送到兩個獨立的音訊輸出裝置，本地監聽音量與對外（OBS 擷取）音量可以各自調整、互不影響，對所有歌曲都生效。想要「觀眾只聽伴奏、自己聽得到原唱當導唱」，還要另外在媒體庫分離過這首歌的人聲。需要電腦有至少兩個獨立的音訊輸出裝置（例如虛擬音訊線＋耳機）。</span><strong data-i18n="dualAudio.introBold">務必把 OBS 與 Windows 音效裝置的取樣率都設成 44100Hz</strong><span data-i18n="dualAudio.introTail">，這是消除長時間播放漂移最重要的免費設定。</span></p>
+              <p class="sub section-intro"><span data-i18n="dualAudio.introMain">把播放的聲音分別送到主播耳機與直播（OBS）兩路，兩邊音量可以各自調整、互不影響，對所有歌曲都生效。想要「觀眾只聽伴奏、自己聽得到原唱當導唱」，還要另外在媒體庫分離過這首歌的人聲。</span><strong data-i18n="dualAudio.introBold">Windows 桌面版建議選「OBS 直通伴奏」直接送進 OBS</strong><span data-i18n="dualAudio.introTail">（免 VB-Cable、零音高偏移與延遲漂移）；若改用虛擬音訊線，請將 Windows 與 OBS 的取樣率統一設為 48000Hz。</span></p>
               <button id="dual-audio-refresh-devices" class="btn btn-sm" type="button" data-i18n="dualAudio.refreshDevices">重新整理裝置清單</button>
               <p id="dual-audio-device-warning" class="val val--danger mt-8" hidden data-i18n="dualAudio.deviceWarning">偵測到少於兩個獨立的音訊輸出裝置，這個功能目前無法使用。</p>
               <div class="field mt-8">
                 <label data-i18n="dualAudio.streamDevice">觀眾／OBS 裝置</label>
                 <select id="dual-audio-stream-device" class="input" disabled><option value="" data-i18n="dualAudio.selectPlaceholder">（先按上面「重新整理裝置清單」）</option></select>
+              </div>
+              <div id="dual-audio-obs-panel" class="field-hint mt-8" hidden>
+                <div id="dual-audio-obs-status" role="status" aria-atomic="true"></div>
+                <div class="mt-8" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <button id="dual-audio-obs-install" class="btn btn-sm btn-primary" type="button" hidden data-i18n="dualAudio.obsInstallPlugin">安裝／更新 OBS 伴奏外掛</button>
+                  <button id="dual-audio-obs-refresh" class="btn btn-sm" type="button" data-i18n="dualAudio.obsRefreshStatus">重新檢查連線</button>
+                </div>
+                <p class="field-hint mt-8" data-i18n="dualAudio.obsUsageHint">安裝外掛並重開 OBS 後，在 OBS 來源按「＋」新增「聲嶼伴奏（OBS 直通）」即可接收伴奏，不需使用 VB-Cable。</p>
               </div>
               <div class="field">
                 <label data-i18n="dualAudio.headphoneDevice">主播耳機裝置</label>
@@ -5261,7 +5269,7 @@
               <li><strong data-i18n="help.dualAudio.goalLabel">目標</strong>：<span data-i18n="help.dualAudio.goal">直播出去的聲音只有「伴奏 ＋ 你的歌聲」，但你自己的耳機裡還能聽到「原唱人聲」當導唱參考，而這個原唱不會被直播收進去。</span></li>
               <li><strong data-i18n="help.dualAudio.appPartLabel">這程式負責哪一半</strong>：<span data-i18n="help.dualAudio.appPart">已分離歌曲會自動以伴奏＋人聲雙軌播放；新使用者的人聲預設 20%，可在首頁「正在播放」區調整。要讓觀眾只聽伴奏、自己保留導唱，請到「設定 › 音訊」的「雙路音訊路由」。</span></li>
               <li><strong data-i18n="help.dualAudio.referenceRouteLabel">雙路音訊怎麼接</strong>：<span data-i18n="help.dualAudio.referenceRoute">在「雙路音訊路由」卡先選「觀眾／OBS 裝置」和「主播耳機裝置」，再開啟路由。一般歌曲兩路都會播放；已分離歌曲的伴奏送兩路，人聲只留在主播耳機。</span></li>
-              <li><strong data-i18n="help.dualAudio.obsWayLabel">OBS 要收哪一路</strong>：<span data-i18n="help.dualAudio.obsWay">OBS 只擷取「觀眾／OBS 裝置」，不要再把「主播耳機裝置」同時收進直播。OBS 與 Windows 兩邊的取樣率都設成 44100Hz，可降低長時間播放漂移。</span></li>
+              <li><strong data-i18n="help.dualAudio.obsWayLabel">OBS 要收哪一路</strong>：<span data-i18n="help.dualAudio.obsWay">Windows 桌面版建議選「OBS 直通伴奏」，安裝外掛後在 OBS 新增「聲嶼伴奏（OBS 直通）」來源即可，不要把主播耳機也收進直播。若使用虛擬音訊線，OBS 只擷取虛擬線，並將 Windows 與 OBS 統一設為 48000Hz。</span></li>
               <li><strong data-i18n="help.dualAudio.simplestAlternativeLabel">不需要分流時</strong>：<span data-i18n="help.dualAudio.simplestAlternative">可以不開雙路音訊路由；已分離歌曲仍會自動雙軌播放。若不想聽導唱，把首頁的人聲音量拉到 0% 即可。</span></li>
               <li><strong data-i18n="help.dualAudio.reminderLabel">提醒</strong>：<span data-i18n="help.dualAudio.reminder">務必先在錄一小段測試檔、或找一個人幫你聽直播，確認觀眾端「真的只有伴奏」再正式開唱。</span></li>
             </ul>

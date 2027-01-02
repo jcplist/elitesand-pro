@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: MPL-2.0
+# SPDX-License-Identifier: MPL-2.0
 # 移除聲嶼人聲橋接的 OBS 外掛：只刪安裝清單上的檔案，不碰 OBS 的其他設定。
 #
 # 移除之前會掃描 OBS 的場景集合檔：如果有麥克風還停在「待命」（外掛暫時把它的輸出軌道設成全部不勾，
@@ -218,25 +218,39 @@ if ($RestoreTracksOnly) {
 }
 
 if (-not $Yes) {
-    $ans = Read-Host '確定要移除 OBS 外掛「聲嶼人聲」嗎？（輸入 y 繼續）'
+    $ans = Read-Host '確定要移除聲嶼 OBS 橋接外掛（聲嶼人聲與聲嶼伴奏）嗎？（輸入 y 繼續）'
     if ($ans -ne 'y') { Write-Host '已取消，沒有移除任何檔案。'; exit 0 }
 }
-$manifest = Join-Path $dataDst 'install-manifest.txt'
-if (-not (Test-Path $manifest)) { Fail "找不到安裝清單：$manifest（可能沒有用 install-plugin 安裝，或已經移除）。" }
 $removed = 0
-foreach ($line in Get-Content $manifest) {
-    if ($line.StartsWith('#')) { continue }
-    $path = ($line -split '  ', 2)[1]
-    if ($path -and (Test-Path $path)) { Remove-Item $path -Force; $removed++ }
-}
-foreach ($d in @($dataDst, $root)) {
-    if (Test-Path $d) {
-        Get-ChildItem $d -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending |
-            Where-Object { -not (Get-ChildItem $_.FullName -Force) } | Remove-Item -Force
-        if (-not (Get-ChildItem $d -Recurse -Force)) { Remove-Item $d -Force -Recurse }
+$foundAnyManifest = $false
+foreach ($pluginName in @('elitesand-vocal-bridge', 'elitesand-music-bridge')) {
+    if ($PortableObs) {
+        $pDataDst = Join-Path $PortableObs "data\obs-plugins\$pluginName"
+        $pRoot = $pDataDst
+    } else {
+        $pRoot = Join-Path $env:ProgramData "obs-studio\plugins\$pluginName"
+        $pDataDst = Join-Path $pRoot 'data'
+    }
+    $manifest = Join-Path $pDataDst 'install-manifest.txt'
+    if (-not (Test-Path $manifest)) { continue }
+    $foundAnyManifest = $true
+    foreach ($line in Get-Content $manifest) {
+        if ($line.StartsWith('#')) { continue }
+        $path = ($line -split '  ', 2)[1]
+        if ($path -and (Test-Path $path)) { Remove-Item $path -Force; $removed++ }
+    }
+    foreach ($d in @($pDataDst, $pRoot)) {
+        if (Test-Path $d) {
+            Get-ChildItem $d -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending |
+                Where-Object { -not (Get-ChildItem $_.FullName -Force) } | Remove-Item -Force
+            if (-not (Get-ChildItem $d -Recurse -Force)) { Remove-Item $d -Force -Recurse }
+        }
     }
 }
+if (-not $foundAnyManifest) {
+    Fail "找不到安裝清單（可能沒有用 install-plugin 安裝，或已經移除）。"
+}
 Write-Host "已移除 $removed 個檔案。"
-Write-Host '場景裡的「聲嶼人聲」來源會顯示為無法使用的來源，可以在 OBS 裡直接刪除它。'
+Write-Host '場景裡的「聲嶼人聲」與「聲嶼伴奏」來源會顯示為無法使用的來源，可以在 OBS 裡直接刪除它們。'
 if ($leftStandby) { exit 2 }
 exit 0

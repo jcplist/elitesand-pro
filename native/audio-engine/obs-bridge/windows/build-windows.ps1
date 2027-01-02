@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: MPL-2.0
+# SPDX-License-Identifier: MPL-2.0
 # 聲嶼人聲橋接：Windows 一鍵建置（OBS 外掛＋人聲引擎＋診斷工具）
 #
 # 只檢查與提示，不會自動安裝任何系統層級的東西。
@@ -227,6 +227,19 @@ if (-not $SkipPlugin) {
     if (Test-Path $pdb) { Copy-Item $pdb (Join-Path $pOut 'bin\64bit') }
     Copy-Item -Recurse (Join-Path $PluginDir 'data') (Join-Path $pOut 'data')
     Copy-Item (Join-Path $PluginDir 'LICENSE') (Join-Path $pOut 'LICENSE.txt')
+
+    $musicName = 'elitesand-music-bridge'
+    $mDll = Get-ChildItem (Join-Path $PluginDir 'build_x64') -Recurse -Filter "$musicName.dll" |
+        Where-Object { $_.FullName -match 'RelWithDebInfo' } | Select-Object -First 1
+    if ($mDll) {
+        $mOut = Join-Path $Out "obs-plugin\$musicName"
+        New-Item -ItemType Directory -Force -Path (Join-Path $mOut 'bin\64bit') | Out-Null
+        Copy-Item $mDll.FullName (Join-Path $mOut 'bin\64bit')
+        $mPdb = Join-Path $mDll.DirectoryName "$musicName.pdb"
+        if (Test-Path $mPdb) { Copy-Item $mPdb (Join-Path $mOut 'bin\64bit') }
+        Copy-Item -Recurse (Join-Path $PluginDir 'data-music') (Join-Path $mOut 'data')
+        Copy-Item (Join-Path $PluginDir 'LICENSE') (Join-Path $mOut 'LICENSE.txt')
+    }
 }
 if (-not $SkipEngine) {
     $eOut = Join-Path $Out 'engine'

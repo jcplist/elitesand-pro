@@ -13,6 +13,9 @@ const BRIDGE = [
   'obs-plugin/elitesand-vocal-bridge/bin/64bit/elitesand-vocal-bridge.dll',
   ...['zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'zh-CN'].map(tag => `obs-plugin/elitesand-vocal-bridge/data/locale/${tag}.ini`),
   'obs-plugin/elitesand-vocal-bridge/LICENSE.txt',
+  'obs-plugin/elitesand-music-bridge/bin/64bit/elitesand-music-bridge.dll',
+  ...['zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'zh-CN'].map(tag => `obs-plugin/elitesand-music-bridge/data/locale/${tag}.ini`),
+  'obs-plugin/elitesand-music-bridge/LICENSE.txt',
 ];
 
 function requireFiles(files, hint) {

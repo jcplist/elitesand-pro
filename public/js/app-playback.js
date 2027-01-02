@@ -243,6 +243,9 @@
   } catch (e) { /* 靜默 */ }
   let dualStreamDelay = null, dualHeadphoneDelay = null, dualStreamGain = null, dualHeadphoneGain = null;
   let dualStreamMediaDest = null, dualStreamAudioEl = null;
+  let dualMusicBridgeTap = null;
+  const dualMusicBridgeModules = new WeakMap();
+  let dualStreamKeepAlive = null;
   let dualRoutingWired = false; // stGain/vocalsGain 目前是接到雙路節點還是直接接 stCtx.destination
   // 兩個實體輸出裝置的切換是非同步的。雙路模式啟用期間把輸出鏈保持 warm，並把
   // setSinkId()/play() 串成單一序列：第一首歌會等裝置真正就緒才起播，快速換裝置時也
@@ -283,6 +286,7 @@
 
   function outputName(role) {
     const id = role === 'monitor' ? dualHeadphoneDeviceId : dualStreamDeviceId;
+    if (role === 'program' && id === 'obs-bridge:music') return t('dualAudio.obsDirectOption');
     const input = document.getElementById(role === 'monitor' ? 'dual-audio-headphone-device' : 'dual-audio-stream-device');
     const option = input?.selectedOptions?.[0];
     return outputLabels.get(id) || (id && option?.value === id ? option.textContent : '') || t('dualAudio.issueUnnamed');
@@ -318,6 +322,7 @@
     ++dualSinkGeneration;
     dualSinkAppliedKey = '';
     if (dualStreamAudioEl) dualStreamAudioEl.pause();
+    if (typeof stopDualMusicBridgeTap === 'function') void stopDualMusicBridgeTap();
     ++stLoadToken;
     cancelOutroPauseFinish();
     stopDualAudioClickTest();
@@ -332,11 +337,18 @@
 
   function distinctSinkIds() {
     const physical = (id) => id && id !== 'default' && id !== 'communications';
+    if (dualStreamDeviceId === 'obs-bridge:music') {
+      return Boolean(physical(dualHeadphoneDeviceId) && globalThis.ElitesandShell?.musicBridge);
+    }
     return physical(dualHeadphoneDeviceId) && physical(dualStreamDeviceId)
       && dualHeadphoneDeviceId !== dualStreamDeviceId;
   }
 
   function currentSinksMatch() {
+    if (dualStreamDeviceId === 'obs-bridge:music') {
+      return distinctSinkIds() && stCtx?.sinkId === dualHeadphoneDeviceId
+        && Boolean(typeof dualMusicBridgeTap !== 'undefined' && dualMusicBridgeTap?.active);
+    }
     return distinctSinkIds() && stCtx?.sinkId === dualHeadphoneDeviceId
       && dualStreamAudioEl?.sinkId === dualStreamDeviceId;
   }
@@ -416,7 +428,7 @@
     rememberAudioOutputLabels(outputs);
     const available = (id) => outputs.some((device) => device.kind === 'audiooutput' && device.deviceId === id);
     if (!available(dualHeadphoneDeviceId)) reportOutputFault({ code: 'removed', role: 'monitor' });
-    else if (!available(dualStreamDeviceId)) reportOutputFault({ code: 'removed', role: 'program' });
+    else if (dualStreamDeviceId !== 'obs-bridge:music' && !available(dualStreamDeviceId)) reportOutputFault({ code: 'removed', role: 'program' });
   });
 
   function ensureDualAudioRouting() {
@@ -436,7 +448,7 @@
     dualStreamAudioEl.srcObject = dualStreamMediaDest.stream;
     if (desktopRouting) {
       dualStreamAudioEl.addEventListener('error', () => {
-        if (dualSinkAppliedKey && isPlaying) {
+        if (dualSinkAppliedKey && isPlaying && (typeof dualStreamDeviceId === 'undefined' || dualStreamDeviceId !== 'obs-bridge:music')) {
           const code = dualStreamAudioEl.error?.code;
           recordDualSinkError('program', 'event', code ? `MediaError_${code}` : 'AudioElementError');
           reportOutputFault({ code: 'connect', role: 'program' });
@@ -446,6 +458,12 @@
         if (dualSinkAppliedKey && isPlaying && stCtx.sinkId !== dualHeadphoneDeviceId) {
           recordDualSinkError('monitor', 'event', 'SinkChanged');
           reportOutputFault({ code: 'removed', role: 'monitor' });
+        }
+      });
+      globalThis.ElitesandShell?.musicBridge?.onStatus?.((st) => {
+        if (st?.unexpectedExit && dualSinkAppliedKey && isPlaying && typeof dualStreamDeviceId !== 'undefined' && dualStreamDeviceId === 'obs-bridge:music') {
+          recordDualSinkError('program', 'event', 'MusicBridgeExited');
+          reportOutputFault({ code: 'connect', role: 'program' });
         }
       });
     }
@@ -491,6 +509,132 @@
     return JSON.stringify([dualHeadphoneDeviceId, dualStreamDeviceId]);
   }
 
+  // 裝置／虛擬線備援路的極微弱保活訊號（-100 dB、無直流偏移），避免 Chromium 在純零靜音期間
+  // 觸發 TrackAudioRenderer / AudioShifter 時鐘漂移導致起播降調與延遲偏移。
+  function startDualStreamKeepAlive() {
+    if (typeof dualStreamKeepAlive !== 'undefined' && dualStreamKeepAlive) return;
+    if (!stCtx || typeof dualStreamMediaDest === 'undefined' || !dualStreamMediaDest) return;
+    if (typeof stCtx.createBuffer !== 'function' || typeof stCtx.createBufferSource !== 'function') return;
+    try {
+      const buf = stCtx.createBuffer(2, 2, stCtx.sampleRate || 48000);
+      for (let ch = 0; ch < 2; ++ch) {
+        const d = buf.getChannelData(ch);
+        d[0] = 1e-5;
+        d[1] = -1e-5;
+      }
+      const src = stCtx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.connect(dualStreamMediaDest);
+      src.start();
+      dualStreamKeepAlive = src;
+    } catch (_) { /* 靜默 */ }
+  }
+
+  function stopDualStreamKeepAlive() {
+    if (typeof dualStreamKeepAlive === 'undefined' || !dualStreamKeepAlive) return;
+    const src = dualStreamKeepAlive;
+    dualStreamKeepAlive = null;
+    try { src.stop(); } catch (_) {}
+    try { src.disconnect(); } catch (_) {}
+  }
+
+  async function stopDualMusicBridgeTap() {
+    if (typeof dualMusicBridgeTap !== 'undefined' && dualMusicBridgeTap) {
+      const tap = dualMusicBridgeTap;
+      dualMusicBridgeTap = null;
+      tap.active = false;
+      for (const fn of tap.cleanup.reverse()) { try { fn(); } catch (_) {} }
+      if (tap.converter) await tap.converter.close().catch(() => {});
+    }
+    const bridge = globalThis.ElitesandShell?.musicBridge;
+    if (bridge?.close) await bridge.close().catch(() => {});
+  }
+
+  async function ensureDualMusicBridgeTap(current) {
+    const bridge = globalThis.ElitesandShell?.musicBridge;
+    if (!bridge || !stCtx || !dualStreamGain || !stCtx.audioWorklet || typeof AudioWorkletNode !== 'function') {
+      throw Object.assign(new Error('OBS music bridge unavailable'), { name: 'NotSupportedError' });
+    }
+    if (dualMusicBridgeTap?.active && dualMusicBridgeTap.context === stCtx) {
+      const opened = await bridge.open();
+      if (!opened?.ok) throw Object.assign(new Error(opened?.error?.message || 'open failed'), { name: opened?.error?.code || 'BridgeOpenError' });
+      return;
+    }
+    if (dualMusicBridgeTap) await stopDualMusicBridgeTap();
+    if (!current()) return;
+
+    const opened = await bridge.open();
+    if (!opened?.ok) throw Object.assign(new Error(opened?.error?.message || 'open failed'), { name: opened?.error?.code || 'BridgeOpenError' });
+    if (!current()) { await bridge.close().catch(() => {}); return; }
+
+    const tap = { active: true, context: stCtx, converter: null, cleanup: [] };
+    try {
+      let target = stCtx;
+      let sourceNode = dualStreamGain;
+      if (stCtx.sampleRate !== 48000) {
+        const converter = new AudioContext({ sampleRate: 48000, sinkId: { type: 'none' } });
+        if (converter.sampleRate !== 48000 || converter.sinkId?.type !== 'none') {
+          await converter.close().catch(() => {});
+          throw Object.assign(new Error('Cannot convert music stream to 48 kHz'), { name: 'SampleRateError' });
+        }
+        tap.converter = converter;
+        target = converter;
+        const convDest = stCtx.createMediaStreamDestination();
+        dualStreamGain.connect(convDest);
+        sourceNode = converter.createMediaStreamSource(convDest.stream);
+        tap.cleanup.push(() => {
+          try { dualStreamGain.disconnect(convDest); } catch (_) {}
+          for (const track of convDest.stream.getTracks()) track.stop();
+        });
+      }
+
+      if (!dualMusicBridgeModules.has(target)) {
+        const loaded = target.audioWorklet.addModule('/js/exclusive-music-worklet.js');
+        dualMusicBridgeModules.set(target, loaded);
+        loaded.catch(() => dualMusicBridgeModules.delete(target));
+      }
+      await dualMusicBridgeModules.get(target);
+      if (!current()) {
+        for (const fn of tap.cleanup.reverse()) { try { fn(); } catch (_) {} }
+        if (tap.converter) await tap.converter.close().catch(() => {});
+        await bridge.close().catch(() => {});
+        return;
+      }
+
+      const node = new AudioWorkletNode(target, 'exclusive-music', {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+        channelCount: 2, channelCountMode: 'explicit',
+      });
+      node.onprocessorerror = () => {
+        if (tap.active && isPlaying && dualStreamDeviceId === 'obs-bridge:music') {
+          recordDualSinkError('program', 'worklet', 'ProcessorError');
+          reportOutputFault({ code: 'connect', role: 'program' });
+        }
+      };
+      node.port.onmessage = ({ data }) => {
+        if (!tap.active) return;
+        bridge.sendPcm(data);
+      };
+      sourceNode.connect(node);
+      node.connect(target.destination); // exclusive-music-worklet 輸出固定為零，僅驅動時鐘
+      tap.cleanup.push(() => {
+        node.port.onmessage = node.onprocessorerror = null;
+        try { node.port.postMessage('stop'); } catch (_) {}
+        try { node.port.close(); } catch (_) {}
+        try { sourceNode.disconnect(node); } catch (_) {}
+        try { node.disconnect(); } catch (_) {}
+      });
+      dualMusicBridgeTap = tap;
+    } catch (err) {
+      tap.active = false;
+      for (const fn of tap.cleanup.reverse()) { try { fn(); } catch (_) {} }
+      if (tap.converter) await tap.converter.close().catch(() => {});
+      await bridge.close().catch(() => {});
+      throw err;
+    }
+  }
+
   /** 真正套用一次兩個輸出裝置。呼叫端用 generation 保證舊請求不會覆蓋新裝置。 */
   async function applyDualDeviceSinksNow(generation, key) {
     const current = () => generation === dualSinkGeneration && dualAudioModeEnabled;
@@ -511,25 +655,34 @@
     if (!current()) return false;
     const headphone = dualHeadphoneDeviceId;
     const program = dualStreamDeviceId;
-    if (!stCtx || !dualStreamAudioEl) return fail('unsupported');
+    const useObsBridge = program === 'obs-bridge:music';
+    if (!stCtx || (!useObsBridge && !dualStreamAudioEl)) return fail('unsupported');
     if (desktopRouting) {
       if (!headphone || headphone === 'default' || headphone === 'communications') return fail('missing', 'monitor');
-      if (!program || program === 'default' || program === 'communications') return fail('missing', 'program');
-      if (headphone === program) return fail('same', 'monitor');
-      if (typeof stCtx.setSinkId !== 'function' || typeof dualStreamAudioEl.setSinkId !== 'function') return fail('unsupported');
+      if (!useObsBridge) {
+        if (!program || program === 'default' || program === 'communications') return fail('missing', 'program');
+        if (headphone === program) return fail('same', 'monitor');
+        if (typeof stCtx.setSinkId !== 'function' || typeof dualStreamAudioEl.setSinkId !== 'function') return fail('unsupported');
+      } else {
+        if (!globalThis.ElitesandShell?.musicBridge || typeof stCtx.setSinkId !== 'function') return fail('unsupported');
+      }
       const devices = await navigator.mediaDevices?.enumerateDevices()?.catch(() => null);
       if (!current()) return false;
       if (devices) {
         rememberAudioOutputLabels(devices);
         if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === headphone)) return fail('missing', 'monitor', 'enumerate', 'DeviceNotInList');
-        if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === program)) return fail('missing', 'program', 'enumerate', 'DeviceNotInList');
+        if (!useObsBridge && !devices.some((d) => d.kind === 'audiooutput' && d.deviceId === program)) return fail('missing', 'program', 'enumerate', 'DeviceNotInList');
       }
     }
     const previouslyAppliedKey = dualSinkAppliedKey;
     const previousMonitor = stCtx.sinkId;
-    const previousProgram = dualStreamAudioEl.sinkId;
+    const previousProgram = useObsBridge
+      ? ((typeof dualMusicBridgeTap !== 'undefined' && dualMusicBridgeTap?.active) ? 'obs-bridge:music' : '')
+      : dualStreamAudioEl?.sinkId;
     dualSinkAppliedKey = '';
-    dualStreamAudioEl.pause();
+    if (dualStreamAudioEl) dualStreamAudioEl.pause();
+    if (!useObsBridge && typeof stopDualMusicBridgeTap === 'function') await stopDualMusicBridgeTap();
+    if (!current()) return false;
     let stage = 'resume';
     try {
       if (stCtx.state === 'suspended') await stCtx.resume();
@@ -540,22 +693,45 @@
       if (desktopRouting && stCtx.sinkId !== headphone) return fail('connect', 'monitor', stage, 'SinkMismatch');
     } catch (err) { return fail('connect', 'monitor', stage, errorNameOf(err)); }
     if (!current()) return false;
-    stage = 'setSinkId';
-    try {
-      if (program && typeof dualStreamAudioEl.setSinkId === 'function') await dualStreamAudioEl.setSinkId(program);
-      if (!current()) return false;
-      stage = 'verify';
-      if (desktopRouting && dualStreamAudioEl.sinkId !== program) return fail('connect', 'program', stage, 'SinkMismatch');
-      stage = 'play';
-      await dualStreamAudioEl.play();
-    } catch (err) { return fail('connect', 'program', stage, errorNameOf(err)); }
-    if (!current()) { dualStreamAudioEl.pause(); return false; }
+    if (useObsBridge) {
+      stage = 'musicBridge';
+      try {
+        if (typeof stopDualStreamKeepAlive === 'function') stopDualStreamKeepAlive();
+        if (typeof dualStreamGain !== 'undefined' && dualStreamGain && typeof dualStreamMediaDest !== 'undefined' && dualStreamMediaDest) {
+          try { dualStreamGain.disconnect(dualStreamMediaDest); } catch (_) {}
+        }
+        if (typeof ensureDualMusicBridgeTap === 'function') await ensureDualMusicBridgeTap(current);
+      } catch (err) { return fail('connect', 'program', stage, errorNameOf(err)); }
+      if (!current()) { if (typeof stopDualMusicBridgeTap === 'function') await stopDualMusicBridgeTap(); return false; }
+    } else {
+      stage = 'setSinkId';
+      try {
+        if (typeof dualStreamGain !== 'undefined' && dualStreamGain && typeof dualStreamMediaDest !== 'undefined' && dualStreamMediaDest) {
+          try { dualStreamGain.disconnect(dualStreamMediaDest); } catch (_) {}
+          dualStreamGain.connect(dualStreamMediaDest);
+        }
+        if (typeof startDualStreamKeepAlive === 'function') startDualStreamKeepAlive();
+        if (typeof dualStreamMediaDest !== 'undefined' && dualStreamMediaDest && dualStreamAudioEl.srcObject !== undefined) {
+          dualStreamAudioEl.srcObject = dualStreamMediaDest.stream;
+        }
+        if (program && typeof dualStreamAudioEl.setSinkId === 'function') await dualStreamAudioEl.setSinkId(program);
+        if (!current()) return false;
+        stage = 'verify';
+        if (desktopRouting && dualStreamAudioEl.sinkId !== program) return fail('connect', 'program', stage, 'SinkMismatch');
+        stage = 'play';
+        await dualStreamAudioEl.play();
+      } catch (err) { return fail('connect', 'program', stage, errorNameOf(err)); }
+      if (!current()) { dualStreamAudioEl.pause(); return false; }
+    }
     dualSinkAppliedKey = key;
     routeFailure = null;
     if (typeof lastDualSinkError !== 'undefined') lastDualSinkError = null;
     // A paused player may not publish another position after a device change.
     // Only announce a newly confirmed desktop pair or restored physical sink.
-    if (desktopRouting && stCtx.sinkId === headphone && dualStreamAudioEl.sinkId === program &&
+    const programReadyNow = useObsBridge
+      ? Boolean(typeof dualMusicBridgeTap !== 'undefined' && dualMusicBridgeTap?.active)
+      : dualStreamAudioEl.sinkId === program;
+    if (desktopRouting && stCtx.sinkId === headphone && programReadyNow &&
         (previouslyAppliedKey !== key || previousMonitor !== headphone || previousProgram !== program)) {
       notifyPracticePlayback();
     }
@@ -593,10 +769,14 @@
   function applyDualDeviceSinks({ force = false } = {}) {
     if (!dualAudioModeEnabled) return Promise.resolve(false);
     ensureDualAudioRouting();
-    if (!stCtx || !dualStreamAudioEl) return Promise.resolve(false);
+    const useObsBridge = dualStreamDeviceId === 'obs-bridge:music';
+    if (!stCtx || (!useObsBridge && !dualStreamAudioEl)) return Promise.resolve(false);
 
     const key = dualSinkKey();
-    if (!force && dualSinkAppliedKey === key && !dualStreamAudioEl.paused
+    const programActive = useObsBridge
+      ? Boolean(typeof dualMusicBridgeTap !== 'undefined' && dualMusicBridgeTap?.active)
+      : !dualStreamAudioEl.paused;
+    if (!force && dualSinkAppliedKey === key && programActive
       && (!desktopRouting || (currentSinksMatch() && !outputFault))) return Promise.resolve(true);
     if (!force && dualSinkReadyPromise && dualSinkPendingKey === key) return dualSinkReadyPromise;
 
@@ -657,6 +837,8 @@
       dualSinkPendingKey = '';
       dualSinkReadyPromise = null;
       if (dualStreamAudioEl) { try { dualStreamAudioEl.pause(); } catch (e) { /* 靜默 */ } }
+      if (typeof stopDualStreamKeepAlive === 'function') stopDualStreamKeepAlive();
+      if (typeof stopDualMusicBridgeTap === 'function') void stopDualMusicBridgeTap();
       dualRoutingWired = false;
       stopDualAudioClickTest(); // 雙路拆線後 click 只會到預設裝置，沒意義，一併停掉
       if (dualStreamDelay) {
@@ -840,23 +1022,30 @@
         stCtxState: stCtx ? String(stCtx.state || 'unknown') : 'uninitialized',
         stCtxSampleRate: stCtx ? (Number(stCtx.sampleRate) || 0) : 0,
       },
-      dualAudio: {
-        enabled: !!dualAudioModeEnabled,
-        active: !!dualAudioActive,
-        singleOutputFallback: currentEntryUsesSingleOutput(),
-        hasHeadphoneId: physical(dualHeadphoneDeviceId),
-        hasStreamId: physical(dualStreamDeviceId),
-        sameDeviceId: physical(dualHeadphoneDeviceId) && dualHeadphoneDeviceId === dualStreamDeviceId,
-        headphoneSavedMatchesList: outputs
-          ? (physical(dualHeadphoneDeviceId) ? outputs.some((d) => d.deviceId === dualHeadphoneDeviceId) : false)
-          : null,
-        streamSavedMatchesList: outputs
-          ? (physical(dualStreamDeviceId) ? outputs.some((d) => d.deviceId === dualStreamDeviceId) : false)
-          : null,
-        setSinkIdSupported: setSinkSupported,
-        monitorSinkState: sinkState(stCtx, dualHeadphoneDeviceId),
-        programSinkState: sinkState(dualStreamAudioEl, dualStreamDeviceId),
-        programOutputState: !dualStreamAudioEl ? 'uninitialized' : (dualStreamAudioEl.paused ? 'paused' : 'playing'),
+        dualAudio: {
+          enabled: !!dualAudioModeEnabled,
+          active: !!dualAudioActive,
+          programMode: dualStreamDeviceId === 'obs-bridge:music' ? 'obs-bridge' : 'device',
+          singleOutputFallback: currentEntryUsesSingleOutput(),
+          hasHeadphoneId: physical(dualHeadphoneDeviceId),
+          hasStreamId: dualStreamDeviceId === 'obs-bridge:music' || physical(dualStreamDeviceId),
+          sameDeviceId: physical(dualHeadphoneDeviceId) && dualHeadphoneDeviceId === dualStreamDeviceId,
+          headphoneSavedMatchesList: outputs
+            ? (physical(dualHeadphoneDeviceId) ? outputs.some((d) => d.deviceId === dualHeadphoneDeviceId) : false)
+            : null,
+          streamSavedMatchesList: dualStreamDeviceId === 'obs-bridge:music'
+            ? Boolean(globalThis.ElitesandShell?.musicBridge)
+            : (outputs
+              ? (physical(dualStreamDeviceId) ? outputs.some((d) => d.deviceId === dualStreamDeviceId) : false)
+              : null),
+          setSinkIdSupported: setSinkSupported,
+          monitorSinkState: sinkState(stCtx, dualHeadphoneDeviceId),
+          programSinkState: dualStreamDeviceId === 'obs-bridge:music'
+            ? (dualMusicBridgeTap?.active ? 'matched' : 'uninitialized')
+            : sinkState(dualStreamAudioEl, dualStreamDeviceId),
+          programOutputState: dualStreamDeviceId === 'obs-bridge:music'
+            ? (dualMusicBridgeTap?.active ? 'playing' : 'paused')
+            : (!dualStreamAudioEl ? 'uninitialized' : (dualStreamAudioEl.paused ? 'paused' : 'playing')),
         headphoneVolumePct: Math.round((dualHeadphoneVolume ?? 1) * 100),
         streamVolumePct: Math.round((dualStreamVolume ?? 1) * 100),
         syncOffsetMs: Math.round(dualSyncOffsetMs || 0),
